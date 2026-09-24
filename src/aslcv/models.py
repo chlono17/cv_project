@@ -49,11 +49,13 @@ class TorchModel:
         self.n_classes, self.seed, self.epochs, self.lr, self.batch = n_classes, seed, epochs, lr, batch
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
 
-    def fit(self, X, y):
+    def fit(self, X, y, X_aug=None):
+        """X_aug: (N, k, L, D) 增強版本；有給時每個 batch 對每筆隨機選原版或其中一個增強版。"""
         torch.manual_seed(self.seed)
         self.mu = X.reshape(-1, X.shape[-1]).mean(0)
         self.sd = X.reshape(-1, X.shape[-1]).std(0) + 1e-6
-        Xt = torch.tensor((X - self.mu) / self.sd, dtype=torch.float32, device=self.device)
+        Xall = X[:, None] if X_aug is None else np.concatenate([X[:, None], X_aug], 1)
+        Xt = torch.tensor((Xall - self.mu) / self.sd, dtype=torch.float32, device=self.device)  # (N, V, L, D)
         yt = torch.tensor(y, device=self.device)
         self.net = GRUNet(X.shape[-1], self.n_classes).to(self.device)
         opt = torch.optim.AdamW(self.net.parameters(), lr=self.lr, weight_decay=1e-2)
@@ -64,7 +66,8 @@ class TorchModel:
         for _ in range(self.epochs):
             for idx in torch.randperm(len(X), generator=g).split(self.batch):
                 opt.zero_grad()
-                loss_fn(self.net(Xt[idx]), yt[idx]).backward()
+                v = torch.randint(0, Xt.shape[1], (len(idx),), generator=g)
+                loss_fn(self.net(Xt[idx, v]), yt[idx]).backward()
                 opt.step(); sched.step()
         return self
 

@@ -7,9 +7,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
-# 上半身 Pose 點：鼻、左右眼、左右肩、左右肘、左右腕
-POSE_IDX = [0, 2, 5, 11, 12, 13, 14, 15, 16]
+# 上半身 Pose 點組合
+POSE_SETS = {
+    "upper9": [0, 2, 5, 11, 12, 13, 14, 15, 16],  # 鼻、左右眼、左右肩、左右肘、左右腕
+    "arms6": [11, 12, 13, 14, 15, 16],            # 只有肩、肘、腕（不含臉）
+}
+POSE_IDX = POSE_SETS["upper9"]
 L_SH, R_SH = 11, 12
+WRIST, MIDDLE_MCP = 0, 9
 
 
 @dataclass(frozen=True)
@@ -19,6 +24,8 @@ class PrepConfig:
     normalize: bool = True    # 肩中心/肩寬正規化開關
     trim: bool = True         # 依手的出現區段裁掉休息幀
     trim_margin: int = 2      # 裁切時前後各多留幾幀
+    pose_set: str = "upper9"  # use_pose=True 時用哪組 Pose 點（見 POSE_SETS）
+    hand_local: bool = False  # 另加手形特徵：以手腕為原點、手掌長度為單位的 21 點座標
 
 
 def _interp_missing(x, valid):
@@ -48,7 +55,7 @@ def _resample(x, length):
 def preprocess(kp, cfg=PrepConfig()):
     """回傳 (length, D) float32 特徵。
 
-    每幀特徵依序為：兩隻手 21 點 (x, y)、2 個手部出現旗標、[Pose 9 點 (x, y)]。
+    每幀特徵依序為：兩隻手 21 點 (x, y)、2 個手部出現旗標、[手形 2×21 點 (x, y)]、[Pose 點 (x, y)]。
     """
     hands = kp["hands"][..., :2].astype(np.float32)          # (T, 2, 21, 2)
     pose = kp["pose"][:, :, :2].astype(np.float32)           # (T, 33, 2)
@@ -80,10 +87,16 @@ def preprocess(kp, cfg=PrepConfig()):
 
     for s in range(2):
         hands[:, s] = _interp_missing(hands[:, s], present[:, s])
-    pose_valid = ~np.isnan(pose[:, POSE_IDX]).any((1, 2))
-    pose_sel = _interp_missing(pose[:, POSE_IDX], pose_valid)
+    pidx = POSE_SETS[cfg.pose_set]
+    pose_valid = ~np.isnan(pose[:, pidx]).any((1, 2))
+    pose_sel = _interp_missing(pose[:, pidx], pose_valid)
 
     parts = [hands.reshape(len(hands), -1), present.astype(np.float32)]
+    if cfg.hand_local:
+        rel = hands - hands[:, :, WRIST:WRIST + 1]
+        size = np.linalg.norm(rel[:, :, MIDDLE_MCP], axis=-1)[..., None, None]
+        local = np.where(size > 1e-4, rel / np.maximum(size, 1e-4), 0)
+        parts.append(np.clip(local, -4, 4).reshape(len(hands), -1))  # 偵測錯誤的極小手會爆值
     if cfg.use_pose:
         parts.append(pose_sel.reshape(len(pose_sel), -1))
     feat = np.concatenate(parts, 1)
@@ -91,4 +104,5 @@ def preprocess(kp, cfg=PrepConfig()):
 
 
 def feature_dim(cfg=PrepConfig()):
-    return 2 * 21 * 2 + 2 + (len(POSE_IDX) * 2 if cfg.use_pose else 0)
+    return (2 * 21 * 2 + 2 + (2 * 21 * 2 if cfg.hand_local else 0)
+            + (len(POSE_SETS[cfg.pose_set]) * 2 if cfg.use_pose else 0))

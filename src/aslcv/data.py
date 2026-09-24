@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 from sklearn.model_selection import StratifiedGroupKFold
 
+from .augment import augment
 from .preprocess import PrepConfig, preprocess
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,6 +35,16 @@ def load_dataset(cfg=PrepConfig(), glosses=None):
     X = np.stack([preprocess(dict(np.load(KP_DIR / f"{v}.npz")), cfg) for v in meta.video_id])
     y = meta.gloss.map(vocab).to_numpy()
     return X, y, meta, list(glosses)
+
+
+def load_augmented(meta, cfg=PrepConfig(), k=10, seed=0):
+    """每支影片預先產生 k 個增強版本，回傳 (N, k, L, D)。只可拿 train 索引的部分來訓練。"""
+    rng = np.random.default_rng(seed)
+    out = []
+    for v in meta.video_id:
+        kp = dict(np.load(KP_DIR / f"{v}.npz"))
+        out.append(np.stack([preprocess(augment(kp, rng), cfg) for _ in range(k)]))
+    return np.stack(out)
 
 
 def signer_folds(y, signers, n_splits=5, seed=0):
