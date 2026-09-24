@@ -1,0 +1,94 @@
+"""關鍵點序列前處理（訓練與 demo 共用）。
+
+流程：裁掉頭尾休息幀 → 座標轉成像素比例 → 以肩中心/肩寬正規化 → 補值 → 依時間重取樣成固定長度。
+輸入為 keypoints.Extractor.process_video() 的輸出（或讀回的 .npz）。
+"""
+from dataclasses import dataclass
+
+import numpy as np
+
+# 上半身 Pose 點：鼻、左右眼、左右肩、左右肘、左右腕
+POSE_IDX = [0, 2, 5, 11, 12, 13, 14, 15, 16]
+L_SH, R_SH = 11, 12
+
+
+@dataclass(frozen=True)
+class PrepConfig:
+    length: int = 32          # 重取樣後的幀數
+    use_pose: bool = True     # False = 特徵 A（Hands only）；True = 特徵 B（Hands + Pose）
+    normalize: bool = True    # 肩中心/肩寬正規化開關
+    trim: bool = True         # 依手的出現區段裁掉休息幀
+    trim_margin: int = 2      # 裁切時前後各多留幾幀
+
+
+def _interp_missing(x, valid):
+    """x: (T, ...)，valid: (T,)。內部缺口線性插值，頭尾沿用最近值；完全沒有有效幀回傳 0。"""
+    if not valid.any():
+        return np.zeros_like(x)
+    t = np.arange(len(x))
+    flat = x.reshape(len(x), -1)
+    out = np.empty_like(flat)
+    for j in range(flat.shape[1]):
+        out[:, j] = np.interp(t, t[valid], flat[valid, j])
+    return out.reshape(x.shape)
+
+
+def _resample(x, length):
+    """依時間把 (T, ...) 線性重取樣成 (length, ...)。"""
+    T = len(x)
+    if T == 1:
+        return np.repeat(x, length, 0)
+    src = np.linspace(0, T - 1, length)
+    lo = np.floor(src).astype(int)
+    hi = np.minimum(lo + 1, T - 1)
+    w = (src - lo).reshape(-1, *([1] * (x.ndim - 1)))
+    return x[lo] * (1 - w) + x[hi] * w
+
+
+def preprocess(kp, cfg=PrepConfig()):
+    """回傳 (length, D) float32 特徵。
+
+    每幀特徵依序為：兩隻手 21 點 (x, y)、2 個手部出現旗標、[Pose 9 點 (x, y)]。
+    """
+    hands = kp["hands"][..., :2].astype(np.float32)          # (T, 2, 21, 2)
+    pose = kp["pose"][:, :, :2].astype(np.float32)           # (T, 33, 2)
+    w, h = (float(v) for v in kp["size"])
+    present = ~np.isnan(hands[:, :, 0, 0])                   # (T, 2)
+
+    if cfg.trim and present.any():
+        idx = np.flatnonzero(present.any(1))
+        a, b = max(idx[0] - cfg.trim_margin, 0), min(idx[-1] + cfg.trim_margin + 1, len(hands))
+        hands, pose, present = hands[a:b], pose[a:b], present[a:b]
+
+    # MediaPipe 的 x、y 分別除以寬、高；乘回去才有一致的長寬比
+    scale_xy = np.array([w / h, 1.0], np.float32)
+    hands = hands * scale_xy
+    pose = pose * scale_xy
+
+    if cfg.normalize:
+        sh = pose[:, [L_SH, R_SH]]                            # (T, 2, 2)
+        ok = ~np.isnan(sh).any((1, 2))
+        if ok.any():
+            # 用整段影片的中位數，避免肩膀抖動造成逐幀雜訊
+            center = np.median(sh[ok].mean(1), 0)
+            width = np.median(np.linalg.norm(sh[ok, 0] - sh[ok, 1], axis=-1))
+            width = width if width > 1e-3 else 1.0
+        else:
+            center, width = np.array([scale_xy[0] / 2, 0.5], np.float32), 1.0
+        hands = (hands - center) / width
+        pose = (pose - center) / width
+
+    for s in range(2):
+        hands[:, s] = _interp_missing(hands[:, s], present[:, s])
+    pose_valid = ~np.isnan(pose[:, POSE_IDX]).any((1, 2))
+    pose_sel = _interp_missing(pose[:, POSE_IDX], pose_valid)
+
+    parts = [hands.reshape(len(hands), -1), present.astype(np.float32)]
+    if cfg.use_pose:
+        parts.append(pose_sel.reshape(len(pose_sel), -1))
+    feat = np.concatenate(parts, 1)
+    return _resample(feat, cfg.length).astype(np.float32)
+
+
+def feature_dim(cfg=PrepConfig()):
+    return 2 * 21 * 2 + 2 + (len(POSE_IDX) * 2 if cfg.use_pose else 0)
