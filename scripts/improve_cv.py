@@ -22,7 +22,8 @@ from aslcv.models import TorchModel, topk_acc  # noqa: E402
 from aslcv.preprocess import PrepConfig  # noqa: E402
 
 OUT = ROOT / "outputs/improve"
-VARIANTS = {  # name: (PrepConfig, 是否增強)
+PT = str(ROOT / "models/pretrain/gru_wlasl2000_rest.pt")
+VARIANTS = {  # name: (PrepConfig, 是否增強[, TorchModel 額外參數])
     "A":                (PrepConfig(use_pose=False), False),
     "A_local":          (PrepConfig(use_pose=False, hand_local=True), False),
     "A_aug":            (PrepConfig(use_pose=False), True),
@@ -30,11 +31,15 @@ VARIANTS = {  # name: (PrepConfig, 是否增強)
     "Barms":            (PrepConfig(pose_set="arms6"), False),
     "Barms_local_aug":  (PrepConfig(pose_set="arms6", hand_local=True), True),
     "Bupper_local_aug": (PrepConfig(pose_set="upper9", hand_local=True), True),
+    # WLASL2000 預訓練後微調（需先跑 scripts/pretrain.py；PrepConfig 必須與預訓練相同）
+    "A_local_aug_pt":      (PrepConfig(use_pose=False, hand_local=True), True, dict(init=PT, enc_lr_mult=0.3, epochs=100)),
+    "A_local_aug_pt_full": (PrepConfig(use_pose=False, hand_local=True), True, dict(init=PT, enc_lr_mult=1.0, epochs=100)),
 }
 
 
 def run(variant, vocabs, seeds, k_aug):
-    cfg, use_aug = VARIANTS[variant]
+    cfg, use_aug, *extra = VARIANTS[variant]
+    kw = extra[0] if extra else {}
     OUT.mkdir(parents=True, exist_ok=True)
     csv = OUT / f"{variant}.csv"
     done = set()
@@ -49,7 +54,7 @@ def run(variant, vocabs, seeds, k_aug):
                 if (vocab, str(seed), str(fold)) in done:
                     continue
                 t = time.time()
-                m = TorchModel(len(glosses), seed).fit(X[tr], y[tr], None if Xa is None else Xa[tr])
+                m = TorchModel(len(glosses), seed, **kw).fit(X[tr], y[tr], None if Xa is None else Xa[tr])
                 s = m.scores(X[te])
                 row = dict(variant=variant, vocab=vocab, seed=seed, fold=fold, fit_s=round(time.time() - t, 1),
                            top1=topk_acc(s, y[te], 1), top3=topk_acc(s, y[te], 3), top5=topk_acc(s, y[te], 5))

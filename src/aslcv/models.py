@@ -45,21 +45,34 @@ class GRUNet(nn.Module):
 class TorchModel:
     """固定 epoch 數訓練（不看 test 做 early stopping），特徵以 train 的平均/標準差標準化。"""
 
-    def __init__(self, n_classes, seed=0, epochs=150, lr=1e-3, batch=32, device=None):
+    def __init__(self, n_classes, seed=0, epochs=150, lr=1e-3, batch=32, device=None, init=None, enc_lr_mult=1.0):
+        """init: 預訓練檔（scripts/pretrain.py 產生）。有給時載入 encoder 權重與其標準化參數，只重新初始化分類層；
+        enc_lr_mult: encoder 學習率相對分類層的倍數（微調時通常 < 1）。"""
         self.n_classes, self.seed, self.epochs, self.lr, self.batch = n_classes, seed, epochs, lr, batch
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.init, self.enc_lr_mult = init, enc_lr_mult
 
     def fit(self, X, y, X_aug=None):
         """X_aug: (N, k, L, D) 增強版本；有給時每個 batch 對每筆隨機選原版或其中一個增強版。"""
         torch.manual_seed(self.seed)
-        self.mu = X.reshape(-1, X.shape[-1]).mean(0)
-        self.sd = X.reshape(-1, X.shape[-1]).std(0) + 1e-6
+        ckpt = torch.load(self.init, map_location="cpu", weights_only=False) if self.init else None
+        if ckpt is not None:  # 沿用預訓練時的標準化，encoder 的輸入尺度才一致
+            self.mu, self.sd = ckpt["mu"], ckpt["sd"]
+        else:
+            self.mu = X.reshape(-1, X.shape[-1]).mean(0)
+            self.sd = X.reshape(-1, X.shape[-1]).std(0) + 1e-6
         Xall = X[:, None] if X_aug is None else np.concatenate([X[:, None], X_aug], 1)
         Xt = torch.tensor((Xall - self.mu) / self.sd, dtype=torch.float32, device=self.device)  # (N, V, L, D)
         yt = torch.tensor(y, device=self.device)
         self.net = GRUNet(X.shape[-1], self.n_classes).to(self.device)
-        opt = torch.optim.AdamW(self.net.parameters(), lr=self.lr, weight_decay=1e-2)
-        sched = torch.optim.lr_scheduler.OneCycleLR(opt, self.lr, total_steps=self.epochs * -(-len(X) // self.batch))
+        if ckpt is not None:
+            enc = {k: v for k, v in ckpt["state_dict"].items() if not k.startswith("head.")}
+            self.net.load_state_dict(enc, strict=False)
+        head = list(self.net.head.parameters())
+        enc_params = [p for n, p in self.net.named_parameters() if not n.startswith("head.")]
+        lrs = [self.lr * self.enc_lr_mult, self.lr]
+        opt = torch.optim.AdamW([{"params": enc_params, "lr": lrs[0]}, {"params": head, "lr": lrs[1]}], weight_decay=1e-2)
+        sched = torch.optim.lr_scheduler.OneCycleLR(opt, lrs, total_steps=self.epochs * -(-len(X) // self.batch))
         loss_fn = nn.CrossEntropyLoss(label_smoothing=0.1)
         g = torch.Generator(device="cpu").manual_seed(self.seed)
         self.net.train()

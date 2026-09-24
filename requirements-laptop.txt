@@ -1,0 +1,8 @@
+# 筆電（Mac Apple Silicon）用：與伺服器相同版本，但 OpenCV 用有視窗的版本、torch 用一般版
+mediapipe==1.0.1
+opencv-python==5.0.0.93
+numpy==2.4.6
+pandas==3.0.6
+scikit-learn==1.9.1
+torch==2.14.0
+joblib==1.6.0
