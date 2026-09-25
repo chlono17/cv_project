@@ -25,6 +25,10 @@ OUT = ROOT / "outputs/improve"
 PT = str(ROOT / "models/pretrain/gru_wlasl2000_rest.pt")
 # 比劃者獨立版：每個詞彙 × 每一折一個預訓練檔（scripts/pretrain.py --strict），{vocab}、{fold} 執行時代入
 PT_STRICT = str(ROOT / "models/pretrain/strict/{vocab}_fold{fold}.pt")
+
+
+def _strict(tag):  # pretrain.py --strict --tag <tag> 的輸出
+    return str(ROOT / f"models/pretrain/strict_{tag}/{{vocab}}_fold{{fold}}.pt")
 VARIANTS = {  # name: (PrepConfig, 是否增強[, TorchModel 額外參數])
     "A":                (PrepConfig(use_pose=False), False),
     "A_local":          (PrepConfig(use_pose=False, hand_local=True), False),
@@ -37,7 +41,24 @@ VARIANTS = {  # name: (PrepConfig, 是否增強[, TorchModel 額外參數])
     "A_local_aug_pt":      (PrepConfig(use_pose=False, hand_local=True), True, dict(init=PT, enc_lr_mult=0.3, epochs=100)),
     "A_local_aug_pt_full": (PrepConfig(use_pose=False, hand_local=True), True, dict(init=PT, enc_lr_mult=1.0, epochs=100)),
     "A_local_aug_pt_strict": (PrepConfig(use_pose=False, hand_local=True), True, dict(init=PT_STRICT, enc_lr_mult=0.3, epochs=100)),
+    # 預訓練調參（皆為比劃者獨立版）：h = GRU 維度，e = 預訓練 epoch
+    "A_local_aug_pt_strict_h128e150": (PrepConfig(use_pose=False, hand_local=True), True, dict(init=_strict("h128e150"), enc_lr_mult=0.3, epochs=100)),
+    "A_local_aug_pt_strict_h256e60":  (PrepConfig(use_pose=False, hand_local=True), True, dict(init=_strict("h256e60"), enc_lr_mult=0.3, epochs=100)),
+    "A_local_aug_pt_strict_h256e150": (PrepConfig(use_pose=False, hand_local=True), True, dict(init=_strict("h256e150"), enc_lr_mult=0.3, epochs=100)),
 }
+
+
+def save_preds(variant, vocab, seed, fold, meta_te, y_te, scores, glosses):
+    """逐支影片的預測寫到 outputs/improve/preds/<variant>.csv：正確答案的名次與前 5 名，供 analyze_preds.py 用。"""
+    order = np.argsort(-scores, 1)
+    names = np.array(glosses)
+    df = pd.DataFrame(dict(vocab=vocab, seed=seed, fold=fold, video_id=meta_te.video_id.to_numpy(),
+                           signer_id=meta_te.signer_id.to_numpy(), gloss=names[y_te],
+                           rank=(order == y_te[:, None]).argmax(1) + 1,
+                           top5=["|".join(names[o[:5]]) for o in order]))
+    path = OUT / "preds" / f"{variant}.csv"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(path, mode="a", header=not path.exists(), index=False)
 
 
 def run(variant, vocabs, seeds, k_aug):
@@ -60,6 +81,7 @@ def run(variant, vocabs, seeds, k_aug):
                 kw_f = {**kw, "init": kw["init"].format(vocab=vocab, fold=fold)} if "init" in kw else kw
                 m = TorchModel(len(glosses), seed, **kw_f).fit(X[tr], y[tr], None if Xa is None else Xa[tr])
                 s = m.scores(X[te])
+                save_preds(variant, vocab, seed, fold, meta.iloc[te], y[te], s, glosses)
                 row = dict(variant=variant, vocab=vocab, seed=seed, fold=fold, fit_s=round(time.time() - t, 1),
                            top1=topk_acc(s, y[te], 1), top3=topk_acc(s, y[te], 3), top5=topk_acc(s, y[te], 5))
                 pd.DataFrame([row]).to_csv(csv, mode="a", header=not csv.exists(), index=False)

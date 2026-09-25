@@ -10,6 +10,7 @@ state_dict、mu/sd（標準化參數）、PrepConfig、詞表、驗證準確率�
 用法：
   python scripts/pretrain.py --epochs 60            # 一般版（全部比劃者）
   python scripts/pretrain.py --epochs 60 --strict   # 比劃者獨立版，共 10 個檔
+  python scripts/pretrain.py --epochs 150 --hidden 256 --strict --tag h256e150   # 調整模型大小與訓練長度
 """
 import argparse
 import dataclasses
@@ -56,7 +57,8 @@ def fit_and_save(X, Xa, m, idx, out, a):
     tr = np.setdiff1d(np.arange(len(sub)), val)
 
     t = time.time()
-    model = TorchModel(len(glosses), a.seed, epochs=a.epochs, batch=128, lr=2e-3).fit(
+    model = TorchModel(len(glosses), a.seed, epochs=a.epochs, batch=128, lr=2e-3,
+                       hidden=a.hidden, layers=a.layers).fit(
         X[idx][tr], y[tr], Xa[idx][tr])
     s = model.scores(X[idx][val])
     acc1, acc5 = topk_acc(s, y[val], 1), topk_acc(s, y[val], 5)
@@ -64,7 +66,8 @@ def fit_and_save(X, Xa, m, idx, out, a):
           f"trained in {time.time() - t:.0f}s; val top1={acc1:.3f} top5={acc5:.3f}", flush=True)
     out.parent.mkdir(parents=True, exist_ok=True)
     torch.save(dict(state_dict=model.net.state_dict(), mu=model.mu, sd=model.sd, cfg=dataclasses.asdict(CFG),
-                    glosses=glosses, val_top1=acc1, val_top5=acc5, n_train=len(tr), epochs=a.epochs), out)
+                    arch=dict(hidden=a.hidden, layers=a.layers), glosses=glosses, val_top1=acc1, val_top5=acc5,
+                    n_train=len(tr), epochs=a.epochs), out)
 
 
 def main():
@@ -75,6 +78,9 @@ def main():
     ap.add_argument("--name", default="gru_wlasl2000_rest")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--strict", action="store_true", help="每個詞彙 × 每一折排除測試比劃者，各預訓練一次")
+    ap.add_argument("--hidden", type=int, default=128, help="GRU 每個方向的維度")
+    ap.add_argument("--layers", type=int, default=2)
+    ap.add_argument("--tag", default="", help="--strict 時的輸出資料夾名稱：models/pretrain/strict_<tag>/")
     a = ap.parse_args()
 
     m = pd.read_csv(ROOT / "data/meta/wlasl2000_hf.csv", dtype={"video_id": str})
@@ -93,7 +99,8 @@ def main():
         for fold, (_, te) in enumerate(signer_folds(y100, meta100.signer_id.to_numpy(), seed=0)):
             test_signers = set(meta100.signer_id.iloc[te])
             idx = np.flatnonzero(~m.signer_id.isin(test_signers).to_numpy())
-            fit_and_save(X, Xa, m, idx, ROOT / f"models/pretrain/strict/{vocab}_fold{fold}.pt", a)
+            sub = f"strict_{a.tag}" if a.tag else "strict"
+            fit_and_save(X, Xa, m, idx, ROOT / f"models/pretrain/{sub}/{vocab}_fold{fold}.pt", a)
 
 
 if __name__ == "__main__":
