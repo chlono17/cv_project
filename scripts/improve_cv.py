@@ -23,6 +23,8 @@ from aslcv.preprocess import PrepConfig  # noqa: E402
 
 OUT = ROOT / "outputs/improve"
 PT = str(ROOT / "models/pretrain/gru_wlasl2000_rest.pt")
+# 比劃者獨立版：每個詞彙 × 每一折一個預訓練檔（scripts/pretrain.py --strict），{vocab}、{fold} 執行時代入
+PT_STRICT = str(ROOT / "models/pretrain/strict/{vocab}_fold{fold}.pt")
 VARIANTS = {  # name: (PrepConfig, 是否增強[, TorchModel 額外參數])
     "A":                (PrepConfig(use_pose=False), False),
     "A_local":          (PrepConfig(use_pose=False, hand_local=True), False),
@@ -34,6 +36,7 @@ VARIANTS = {  # name: (PrepConfig, 是否增強[, TorchModel 額外參數])
     # WLASL2000 預訓練後微調（需先跑 scripts/pretrain.py；PrepConfig 必須與預訓練相同）
     "A_local_aug_pt":      (PrepConfig(use_pose=False, hand_local=True), True, dict(init=PT, enc_lr_mult=0.3, epochs=100)),
     "A_local_aug_pt_full": (PrepConfig(use_pose=False, hand_local=True), True, dict(init=PT, enc_lr_mult=1.0, epochs=100)),
+    "A_local_aug_pt_strict": (PrepConfig(use_pose=False, hand_local=True), True, dict(init=PT_STRICT, enc_lr_mult=0.3, epochs=100)),
 }
 
 
@@ -54,7 +57,8 @@ def run(variant, vocabs, seeds, k_aug):
                 if (vocab, str(seed), str(fold)) in done:
                     continue
                 t = time.time()
-                m = TorchModel(len(glosses), seed, **kw).fit(X[tr], y[tr], None if Xa is None else Xa[tr])
+                kw_f = {**kw, "init": kw["init"].format(vocab=vocab, fold=fold)} if "init" in kw else kw
+                m = TorchModel(len(glosses), seed, **kw_f).fit(X[tr], y[tr], None if Xa is None else Xa[tr])
                 s = m.scores(X[te])
                 row = dict(variant=variant, vocab=vocab, seed=seed, fold=fold, fit_s=round(time.time() - t, 1),
                            top1=topk_acc(s, y[te], 1), top3=topk_acc(s, y[te], 3), top5=topk_acc(s, y[te], 5))
