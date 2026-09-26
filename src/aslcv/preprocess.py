@@ -30,6 +30,7 @@ class PrepConfig:
     hand_angles: bool = False  # (a) 手形：每隻手 15 個手指關節角度 + 掌心法向量（3 維）
     angles_2d: bool = False    # (a) 的對照組：同樣的角度但 z 設為 0，用來分辨進步來自 3D 還是來自角度表示
     wrist_depth: bool = False  # (b) 整隻手前後移動：Pose 手腕 z − 肩膀中點 z（除以肩寬）
+    palm_width: bool = False   # 掌寬：食指 MCP 到小指 MCP 的 2D 距離（÷ 肩寬），手掌轉向時會變窄；手指彎曲不影響
 
 
 # 每根手指由手腕往指尖的關節鏈；角度取在中間三個關節
@@ -130,6 +131,8 @@ def preprocess(kp, cfg=PrepConfig()):
             hz = _interp_missing(hands_z[:, s], present[:, s])
             h3 = np.concatenate([hands[:, s], (np.zeros_like(hz) if cfg.angles_2d else hz)[..., None]], -1)
             extra.append(_hand_angles(h3))
+    if cfg.palm_width:  # hands 已補值、已除以肩寬
+        extra.append(np.linalg.norm(hands[:, :, 5] - hands[:, :, 17], axis=-1).astype(np.float32))
     if cfg.wrist_depth:
         zz = pose_z[:, [L_WR, R_WR, L_SH, R_SH]]
         ok = ~np.isnan(zz).any(1)
@@ -151,7 +154,7 @@ def preprocess(kp, cfg=PrepConfig()):
 def feature_dim(cfg=PrepConfig()):
     return (2 * 21 * 2 + 2 + (2 * 21 * 2 if cfg.hand_local else 0)
             + (len(POSE_SETS[cfg.pose_set]) * 2 if cfg.use_pose else 0)
-            + (2 * 18 if cfg.hand_angles else 0) + (2 if cfg.wrist_depth else 0))
+            + (2 * 18 if cfg.hand_angles else 0) + (2 if cfg.wrist_depth else 0) + (2 if cfg.palm_width else 0))
 
 
 # 3D 消融用的特徵組合（都以目前最好的 2D 設定為底：雙手 + 手形，不含身體點）
@@ -161,4 +164,7 @@ FEATURE_SETS = {
     "a2d": PrepConfig(use_pose=False, hand_local=True, hand_angles=True, angles_2d=True),
     "b":   PrepConfig(use_pose=False, hand_local=True, wrist_depth=True),
     "ab":  PrepConfig(use_pose=False, hand_local=True, hand_angles=True, wrist_depth=True),
+    "p":    PrepConfig(use_pose=False, hand_local=True, palm_width=True),
+    "a2dp": PrepConfig(use_pose=False, hand_local=True, hand_angles=True, angles_2d=True, palm_width=True),
+    "a2db": PrepConfig(use_pose=False, hand_local=True, hand_angles=True, angles_2d=True, wrist_depth=True),
 }

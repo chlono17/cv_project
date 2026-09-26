@@ -80,6 +80,36 @@ def run(vocab, feat, hiddens, seeds, official, k_aug):
                 fit_eval(tr, te, ROOT / f"models/pretrain/rest_{feat}_h{hidden}e60.pt", hidden, seed, 0, "official")
 
 
+COMPARISONS = [  # (基準, 比較對象, 說明)
+    ("a2d", "a", "角度：z=0 → 有 z（無手腕深度）"), ("a2db", "ab", "角度：z=0 → 有 z（有手腕深度）"),
+    ("a2d", "a2db", "加手腕深度（角度 z=0）"), ("a", "ab", "加手腕深度（角度有 z）"),
+    ("2d", "a2d", "2D → 加角度（z=0）"), ("2d", "a", "2D → 加角度（有 z）"), ("2d", "b", "2D → 加手腕深度"),
+    ("2d", "p", "2D → 加掌寬"), ("a2d", "a2dp", "角度（z=0）→ 再加掌寬"),
+]
+
+
+def paired():
+    """同一（詞彙、GRU 大小、seed、外層折）下兩個設定的 top-1 差：15 組中幾組變好、平均差、差的標準差。"""
+    df = pd.concat([pd.read_csv(f) for f in sorted(OUT.glob("*_*.csv")) if not f.name.startswith(("preds_", "summary"))])
+    o = df[df.split == "outer"].set_index(["vocab", "hidden", "feat", "seed", "fold"]).top1
+    rows = []
+    for vocab in ["demo30", "all100"]:
+        for hidden in [128, 256]:
+            for base, new, desc in COMPARISONS:
+                try:
+                    a, b = o.loc[(vocab, hidden, base)], o.loc[(vocab, hidden, new)]
+                except KeyError:
+                    continue
+                d = (b - a.reindex(b.index)).dropna() * 100
+                if len(d) == 0:
+                    continue
+                rows.append(dict(vocab=vocab, hidden=hidden, comparison=desc, n=len(d), better=int((d > 0).sum()),
+                                 worse=int((d < 0).sum()), mean_diff=round(d.mean(), 2), sd_diff=round(d.std(), 2)))
+    out = pd.DataFrame(rows)
+    out.to_csv(OUT / "summary_paired.csv", index=False)
+    print(out.to_string(index=False))
+
+
 def summary():
     df = pd.concat([pd.read_csv(f) for f in sorted(OUT.glob("*_*.csv")) if not f.name.startswith(("preds_", "summary"))])
     per_seed = df.groupby(["vocab", "split", "feat", "hidden", "seed"])[["top1", "top3"]].mean().reset_index()
@@ -132,5 +162,11 @@ if __name__ == "__main__":
     ap.add_argument("--official", action="store_true")
     ap.add_argument("--k-aug", type=int, default=10)
     ap.add_argument("--summary", action="store_true")
+    ap.add_argument("--paired", action="store_true")
     a = ap.parse_args()
-    summary() if a.summary else run(a.vocab, a.feat, a.hidden, a.seeds, a.official, a.k_aug)
+    if a.paired:
+        paired()
+    elif a.summary:
+        summary()
+    else:
+        run(a.vocab, a.feat, a.hidden, a.seeds, a.official, a.k_aug)
