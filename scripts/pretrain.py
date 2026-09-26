@@ -27,9 +27,9 @@ sys.path.insert(0, str(ROOT / "src"))
 from aslcv.augment import augment  # noqa: E402
 from aslcv.data import DEMO30, KP_DIR, load_dataset, signer_folds  # noqa: E402
 from aslcv.models import TorchModel, topk_acc  # noqa: E402
-from aslcv.preprocess import PrepConfig, preprocess  # noqa: E402
+from aslcv.preprocess import FEATURE_SETS, PrepConfig, preprocess  # noqa: E402
 
-CFG = PrepConfig(use_pose=False, hand_local=True)  # 與改進實驗中全 100 詞最佳的 A_local_aug 相同
+CFG = FEATURE_SETS["2d"]  # 預設與改進實驗中全 100 詞最佳的 A_local_aug 相同；--feat 可換成 3D 消融的組合
 
 
 def build_features(m, k_aug, seed):
@@ -80,8 +80,11 @@ def main():
     ap.add_argument("--strict", action="store_true", help="每個詞彙 × 每一折排除測試比劃者，各預訓練一次")
     ap.add_argument("--hidden", type=int, default=128, help="GRU 每個方向的維度")
     ap.add_argument("--layers", type=int, default=2)
+    ap.add_argument("--feat", default="2d", choices=list(FEATURE_SETS), help="特徵組合（見 preprocess.FEATURE_SETS）")
     ap.add_argument("--tag", default="", help="--strict 時的輸出資料夾名稱：models/pretrain/strict_<tag>/")
     a = ap.parse_args()
+    global CFG
+    CFG = FEATURE_SETS[a.feat]
 
     m = pd.read_csv(ROOT / "data/meta/wlasl2000_hf.csv", dtype={"video_id": str})
     m = m[~m.in_wlasl100 & m.video_id.map(lambda v: (KP_DIR / f"{v}.npz").exists())].reset_index(drop=True)
