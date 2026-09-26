@@ -48,14 +48,21 @@ VARIANTS = {  # name: (PrepConfig, 是否增強[, TorchModel 額外參數])
 }
 
 
+def _softmax(x):
+    e = np.exp(x - x.max(1, keepdims=True))
+    return e / e.sum(1, keepdims=True)
+
+
 def save_preds(variant, vocab, seed, fold, meta_te, y_te, scores, glosses):
-    """逐支影片的預測寫到 outputs/improve/preds/<variant>.csv：正確答案的名次與前 5 名，供 analyze_preds.py 用。"""
+    """逐支影片的預測寫到 outputs/improve/preds/<variant>.csv：正確答案的名次、前 5 名與其機率。"""
     order = np.argsort(-scores, 1)
     names = np.array(glosses)
     df = pd.DataFrame(dict(vocab=vocab, seed=seed, fold=fold, video_id=meta_te.video_id.to_numpy(),
                            signer_id=meta_te.signer_id.to_numpy(), gloss=names[y_te],
                            rank=(order == y_te[:, None]).argmax(1) + 1,
-                           top5=["|".join(names[o[:5]]) for o in order]))
+                           top5=["|".join(names[o[:5]]) for o in order],
+                           # 前 5 名的 softmax 機率（模型有多確定），供 LLM 組句實驗用
+                           top5_p=["|".join(f"{v:.3f}" for v in row[o[:5]]) for row, o in zip(_softmax(scores), order)]))
     path = OUT / "preds" / f"{variant}.csv"
     path.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(path, mode="a", header=not path.exists(), index=False)
