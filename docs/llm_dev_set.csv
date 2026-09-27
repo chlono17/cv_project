@@ -1,0 +1,21 @@
+id,type,sequence,expected_en,expected_zh_tw
+1,demo,WANT PIZZA,I want pizza.|I want a pizza.|I want some pizza.,我想要披薩。|我想吃披薩。
+2,demo,WHAT WANT,What do you want?,你想要什麼？
+3,demo,WANT COMPUTER,I want a computer.,我想要一台電腦。
+4,demo,MOTHER LIKE PIZZA,My mother likes pizza.|Mother likes pizza.,我媽媽喜歡披薩。|媽媽喜歡披薩。
+5,demo,WHO GO SCHOOL,Who goes to school?|Who is going to school?,誰去學校？|誰要去上學？
+6,無主詞陳述,WANT APPLE,I want an apple.,我想要一顆蘋果。|我想要蘋果。
+7,無主詞陳述,LIKE SCHOOL,I like school.,我喜歡學校。|我喜歡上學。
+8,疑問詞問句,WHAT NEED,What do you need?,你需要什麼？
+9,疑問詞問句,WHO WANT PIZZA,Who wants pizza?,誰想要披薩？|誰要吃披薩？
+10,疑問詞問句,WHAT DOG EAT,What does the dog eat?|What is the dog eating?,狗吃什麼？|狗在吃什麼？
+11,第三人稱主詞,MOTHER WORK,My mother works.|Mother works.|My mother is working.|Mother is working.,我媽媽在工作。|媽媽在工作。
+12,第三人稱主詞,MAN WANT DRINK,The man wants a drink.|The man wants to drink.,那個男人想要一杯飲料。|那個男人想喝東西。
+13,第三人稱主詞,FAMILY EAT PIZZA,My family eats pizza.|My family is eating pizza.|The family is eating pizza.,我的家人吃披薩。|家人在吃披薩。
+14,時間詞,WALK LATER,I will walk later.|I'll walk later.,我等一下會去走路。|我晚點再走。
+15,否定/肯定,NO LIKE APPLE,"No, I don't like apples.|No, I do not like apples.",不，我不喜歡蘋果。
+16,否定/肯定,YES GO SCHOOL,"Yes, I go to school.|Yes, I am going to school.|Yes, I'm going to school.",是的，我去上學。|對，我要去學校。
+17,一詞多義,WORK LATER,I will work later.|I'll work later.,我等一下要工作。|我晚點要工作。
+18,ASL 語序,LATER TELL MAN,I will tell the man later.|I'll tell the man later.,我等一下會告訴那個男人。
+19,ASL 語序,DOG WANT WHAT,What does the dog want?,狗想要什麼？
+20,ASL 語序,BASKETBALL PLAY WHO,Who plays basketball?|Who is playing basketball?,誰打籃球？|誰在打籃球？

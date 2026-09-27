@@ -809,3 +809,17 @@ temperature = 0，每句輸出固定，各跑 1 次。第一次就通過 4/5、�
   只用 30 詞、長度 2~4、不含 5 句 demo（也不含 NEED DOCTOR）
 - 評估集與檢查程式**一起鎖定**：正式評估前任何模型／prompt 都不跑這 30 組；之後若再改檢查程式，
   記成事後變更，而且所有比較過的模型都要用新版重跑
+
+## LLM dev 集與改良 prompt（2026-09-28，評估集鎖定之後）
+
+- `docs/llm_dev_set.csv`：20 組 = 5 句 demo + 15 組（無主詞陳述 2、疑問詞問句 3、第三人稱主詞 3、時間詞 1、否定／肯定 2、一詞多義 1、ASL 語序 3），
+  跟評估集沒有重複；期望英文都通過檢查程式 5a1b6e6
+- 改良 prompt `sentence.SYSTEM_V2`（第一版，跑任何比較之前 commit）：只放通用規則（保留每個詞、手語語序轉英文語序、
+  沒疑問詞一定是陳述句、陳述句沒主詞用 I、疑問句補助動詞且沒主詞用 you、不可照抄詞序列、zh_tw 只用繁體）；
+  3 個例句 HELP FAMILY、MAN PLAY WHAT、LATER WALK DOG 不取自評估集、demo 或 dev 集，也不是它們的子序列
+- 輸出：Ollama structured output `{"en", "zh_tw"}`，一次呼叫出兩種語言；§7.1 檢查只套在 en；en 只是照抄詞序列加標點（What want?）也算不合、重試一次
+- 現行 prompt（`sentence.SYSTEM`）照原樣跑，只輸出英文，所以現行 prompt 那幾組沒有繁中欄位
+- **繁體字判斷**：OpenCC s2t，轉換後有變 → 含簡體字；**例外：「台」**。s2t 會把「台」轉成「臺」，但「台」是台灣的標準寫法
+  （一台電腦），不是簡體字。其他被 s2t 改到的字都列出來人工確認
+- 比較腳本 `scripts/llm_compare.py`（只讀 dev 集）：組別與取樣參數見腳本開頭；num_ctx 在 thinking 關時為 2048、開時為 4096，所有模型用同一設定；
+  qwen2.5:7b 的取樣參數用 Qwen2.5 官方 generation_config（temperature 0.7、top_p 0.8、top_k 20、repetition_penalty 1.05）
