@@ -1,0 +1,31 @@
+id,type,sequence,expected_en,expected_zh_tw
+1,無主詞陳述,EAT APPLE,I eat an apple.|I am eating an apple.,我吃蘋果。|我在吃蘋果。
+2,無主詞陳述,NEED HELP,I need help.,我需要幫忙。
+3,無主詞陳述,PLAY BASKETBALL LATER,I will play basketball later.|I'll play basketball later.,我等一下要打籃球。|我晚點要打籃球。
+4,無主詞陳述,LIKE CANDY,I like candy.,我喜歡糖果。
+5,無主詞陳述,WALK SCHOOL,I walk to school.,我走路去學校。|我走路上學。
+6,無主詞陳述,GO WORK,I go to work.|I am going to work.,我去上班。|我要去上班。
+7,疑問詞問句,WHAT EAT,What do you eat?|What are you eating?,你吃什麼？|你在吃什麼？
+8,疑問詞問句,WHAT TIME,What time is it?,現在幾點？
+9,疑問詞問句,WHO HELP,Who can help?|Who helps?|Who is helping?,誰可以幫忙？|誰在幫忙？
+10,疑問詞問句,WHO LIKE CANDY,Who likes candy?,誰喜歡糖果？
+11,疑問詞問句,WHAT MOTHER WANT,What does mother want?|What does your mother want?|What does my mother want?,媽媽想要什麼？
+12,疑問詞問句,WHO TELL MOTHER,Who told mother?|Who will tell mother?|Who told your mother?,誰告訴媽媽的？|誰會告訴媽媽？
+13,第三人稱主詞,MAN WORK,The man works.|The man is working.,那個男人在工作。
+14,第三人稱主詞,DOG EAT,The dog eats.|The dog is eating.,狗在吃東西。
+15,第三人稱主詞,FAMILY LIKE BASKETBALL,My family likes basketball.|The family likes basketball.,我的家人喜歡籃球。|家人喜歡籃球。
+16,第三人稱主詞,MOTHER HELP MAN,Mother helps the man.|My mother helps the man.|Mother is helping the man.,媽媽幫助那個男人。|媽媽在幫那個男人。
+17,第三人稱主詞,DOG PLAY LATER,The dog will play later.,狗等一下會玩。
+18,第三人稱主詞,MAN DEAF,The man is deaf.,那個男人是聾人。|那個男人聽不見。
+19,時間詞,EAT BEFORE WORK,I eat before work.|I ate before work.,我上班前吃東西。|我上班前吃過了。
+20,時間詞,TELL MOTHER LATER,I will tell mother later.|I'll tell my mother later.|I will tell my mother later.,我等一下會告訴媽媽。
+21,否定/肯定,NO WANT CANDY,"No, I don't want candy.|No, I do not want candy.",不，我不要糖果。|不，我不想要糖果。
+22,否定/肯定,NO TIME,I have no time.|There is no time.,我沒有時間。|沒時間了。
+23,否定/肯定,YES WANT HELP,"Yes, I want help.|Yes, I want to help.",是的，我想要有人幫忙。|是的，我想幫忙。
+24,否定/肯定,YES LIKE DOG,"Yes, I like dogs.|Yes, I like the dog.",是的，我喜歡狗。
+25,一詞多義,WANT DRINK,I want a drink.|I want to drink.,我想要一杯飲料。|我想喝東西。
+26,一詞多義,DRINK LATER,I will drink later.|I'll drink later.,我等一下再喝。
+27,一詞多義,LIKE WORK,I like work.|I like working.|I like my work.,我喜歡工作。
+28,ASL 語序,LATER GO WORK,I will go to work later.|I'll go to work later.,我等一下要去上班。
+29,ASL 語序,BEFORE SCHOOL EAT,I eat before school.|I ate before school.,我上學前吃東西。|我上學前吃過了。
+30,ASL 語序,EAT WHAT,What do you eat?|What are you eating?,你吃什麼？|你在吃什麼？

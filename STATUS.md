@@ -793,3 +793,19 @@ temperature = 0，每句輸出固定，各跑 1 次。第一次就通過 4/5、�
   換回：把 `~/local/ollama-0.13.5/bin/ollama`、`lib/ollama` 複製回 `~/local/bin/`、`~/local/lib/`
 - OLLAMA_HOST 仍未設定；啟動後 `ss -ltn` 只有 `127.0.0.1:11434`。要用時才 `ollama serve`，跑完就關
 - 空間：/home 剩 9.0 TB；下載 qwen3.5:4b、qwen3.8:27b 前 ~/.ollama 為 22 GB
+
+### §7.1 規則補充：虛主詞 there（2026-09-27 23:59:30 CST，在任何模型跑 dev 集或評估集之前）
+
+- 加入允許補的主詞：`there`（There is no time.）。理由：評估集的期望答案寫正確的英文，不遷就檢查程式（跟 don't 同一原則）；
+  這裡的 there 是虛主詞，跟 It is time 的 it 同類，屬於 §7.1 可以補的「主詞」，不帶進任何內容，**不算放寬「不可以補內容詞」**
+- 單元測試：There is no time.、There's no time. 通過；There is no big time.（加內容詞）、Is there time?（沒疑問詞的問句）仍然擋
+- 已知限制：檢查程式分不出虛主詞 there 和地點副詞 there（I go there.），後者也會通過
+
+## §7.2 評估集鎖定（2026-09-27 23:59:30 CST）
+
+- 檔案 `docs/llm_eval_set.csv`：30 組，sha256 **`36f69576ead90023dcc251f0f9b620e2cfbd3936a71965351bde50f44ca72ec6`**
+- 檢查程式版本：commit **`5a1b6e6`**（`src/aslcv/sentence.py`，含縮寫展開與虛主詞 there）；30 組所有期望英文都通過這一版
+- 題型：無主詞陳述 6、疑問詞問句 6、第三人稱主詞 6、時間詞 2、否定／肯定 4、一詞多義 3、ASL 語序 3；
+  只用 30 詞、長度 2~4、不含 5 句 demo（也不含 NEED DOCTOR）
+- 評估集與檢查程式**一起鎖定**：正式評估前任何模型／prompt 都不跑這 30 組；之後若再改檢查程式，
+  記成事後變更，而且所有比較過的模型都要用新版重跑
