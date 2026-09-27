@@ -381,3 +381,20 @@ WLASL 授權為 C-UDA，僅限學術用途，請勿分享到專案成員以外�
 - 限制：特徵組合 a2d 是用 GRU 在同一批外層測試折上選出來的（對 GRU 有利）；Transformer 的論文未載超參數為事先固定；
   官方切分 test 只有 100 支，Transformer 在官方切分上反而略低於 GRU，屬這個小樣本的波動範圍
 - 例（100 詞，h256）：PIZZA GRU 6% → TF 28%、DEAF 61% → 88%；但 PINK 85% → 44%、WANT 81% → 59%
+
+## GRU + Transformer 機率平均、核心詞逐詞結果（2026-09-27，`scripts/ensemble_compare.py` → `outputs/final/ensemble_paired.csv`、`core_words.csv`）
+
+- 機率重跑（`scripts/save_probs.py`）與原結果逐折核對，第一名完全一致
+- 機率平均 = 兩者 softmax 相加除以 2（各自用巢狀選到的大小，不另外調權重）
+
+| | 30 詞 top-1 | 100 詞 top-1 |
+|---|---|---|
+| GRU | 75.8 ± 0.3 | 66.5 ± 0.5 |
+| Transformer | 76.9 ± 1.7 | 71.9 ± 1.1 |
+| 機率平均 | 80.5 ± 0.4 | 73.6 ± 0.9 |
+
+- 機率平均 − GRU：30 詞 +4.7、100 詞 +7.1，5 折都較好（符號檢定 p ≈ 0.06）
+- 機率平均 − Transformer：30 詞 +3.6、100 詞 +1.7，都是 4/5 折較好（p ≈ 0.38）→ 30 詞依事先判準算「有差異」但證據弱；100 詞沒有偵測到差異
+- 核心詞（30 詞模型，top-1 / top-3 %）：GRU want 56/100、pizza 25/61、what 78/89、need 50/78、doctor 73/93、mother 85/97、like 90/100、who 71/93、go 69/73、school 78/96；
+  Transformer 與機率平均見 `core_words.csv`（機率平均：want 70、pizza 36、need 67、doctor 87、school 89）
+- 注意：這裡的 GRU 逐詞數字是巢狀選模版本，與之前「GRU 256 單一設定」的逐詞表（pizza 33%、want 74%…）不同，兩者都只有 6~15 支影片，單詞數字波動大
