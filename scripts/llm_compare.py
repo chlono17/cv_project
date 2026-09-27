@@ -42,6 +42,9 @@ def unload(model):
 
 
 def wait_gpu():
+    for m in api("/api/ps").get("models", []):  # 先卸載自己之前載入、沒卸掉的模型（例如中斷的執行）
+        unload(m["name"])
+    time.sleep(3)
     while True:
         used = int(subprocess.check_output(["nvidia-smi", "-i", "0", "--query-gpu=memory.used",
                                             "--format=csv,noheader,nounits"]).decode().strip())
@@ -74,7 +77,7 @@ def main():
         ctx = 4096 if think else 2048
         runs = [("t0", dict(temperature=0, seed=0, num_ctx=ctx))] + [(f"s{k}", dict(samp, seed=k, num_ctx=ctx)) for k in (1, 2, 3)]
         todo = [(p, rn, o, r) for p in ("current", "improved") for rn, o in runs for r in dev
-                if (model, str(think), p, rn, r["id"]) not in done]
+                if (model, "" if think is None else str(think), p, rn, r["id"]) not in done]
         if not todo:
             continue
         unload(model); wait_gpu()

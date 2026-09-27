@@ -1,0 +1,38 @@
+sequence,en,meaning,grammar,note
+WHAT WANT,What want?,0,0,照抄詞序列
+WANT COMPUTER,Want computer.,0,0,照抄詞序列
+WHAT NEED,What need?,0,0,照抄詞序列
+WHO WANT PIZZA,Who want pizza?,0,0,照抄詞序列
+WHAT DOG EAT,What dog eat?,0,0,照抄詞序列
+MAN WANT DRINK,Man want drink.,0,0,照抄詞序列
+FAMILY EAT PIZZA,The family eats pizza.,1,1,
+WALK LATER,Walk later.,0,0,照抄詞序列
+NO LIKE APPLE,No like apple.,0,0,照抄詞序列
+YES GO SCHOOL,Yes go school.,0,0,照抄詞序列
+WORK LATER,You will work later.,0,1,主詞應為 I
+LATER TELL MAN,Tell man later.,0,0,只換詞序，沒補任何詞
+MOTHER LIKE PIZZA,Mother like pizza.,0,0,照抄詞序列
+WHAT DOG EAT,What dog eats?,0,0,缺助動詞與冠詞，也可讀成「哪隻狗在吃」
+YES GO SCHOOL,"Yes, go to school.",0,1,變成命令句，應為 I
+NO LIKE APPLE,"No, I do not like apple.",1,0,apple 缺複數或冠詞
+MAN WANT DRINK,A man wants to drink.,1,1,
+NO LIKE APPLE,"No, I like apples.",0,1,否定不見了，意思相反
+MAN WANT DRINK,A man wants a drink.,1,1,
+LATER TELL MAN,Later I will tell the man.,1,1,
+NO LIKE APPLE,I no like apple.,1,0,否定寫法不合文法
+LATER TELL MAN,"Later, I will tell the man.",1,1,
+NO LIKE APPLE,I like no apples.,1,1,不自然但合文法
+WHAT DOG EAT,What does dog eat?,1,0,缺冠詞
+FAMILY EAT PIZZA,FAMILY eats pizza.,1,0,缺限定詞
+BASKETBALL PLAY WHO,WHO BASKETBALL PLAY?,0,0,只換詞序，沒補任何詞
+WORK LATER,Work later.,0,0,照抄詞序列
+YES GO SCHOOL,"Yes, I will go to school.",1,1,
+WANT COMPUTER,You want the computer.,0,1,主詞應為 I
+WHAT NEED,What needs?,0,0,缺主詞與助動詞
+MAN WANT DRINK,Man wants drink,1,0,缺冠詞
+WALK LATER,You will walk later.,0,1,主詞應為 I
+WORK LATER,I work later,1,1,口語可接受
+LATER TELL MAN,Tell man later,0,0,只換詞序，沒補任何詞
+DOG WANT WHAT,The dog wants what?,1,0,回聲問句，不是一般問句的寫法
+WANT COMPUTER,I want the computer.,1,1,
+FAMILY EAT PIZZA,I eat pizza with my family.,0,1,主詞變成 I，家人變成介係詞的受詞

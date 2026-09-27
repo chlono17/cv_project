@@ -1,0 +1,80 @@
+sequence,zh_tw,correct,note
+WHO GO SCHOOL,誰去上學？,1,
+WANT APPLE,我想要一個蘋果。,1,
+WHO WANT PIZZA,誰想吃披薩？,1,
+WHAT DOG EAT,那隻狗吃什麼？,1,
+MAN WANT DRINK,那個男人想喝酒。,0,drink 變成喝酒
+WALK LATER,我稍後會去散步。,1,
+WORK LATER,我稍後會工作。,1,
+LATER TELL MAN,我稍後會告訴那個男人。,1,
+DOG WANT WHAT,那隻狗想要什麼？,1,
+MOTHER WORK,我媽媽有在工作。,1,
+WALK LATER,我晚點會去走路。,1,
+WORK LATER,我晚點會工作。,1,
+WHAT WANT,你要什麼？,1,
+WALK LATER,我稍後會去走路。,1,
+WALK LATER,我晚點要走路。,1,
+WORK LATER,我晚點再工作。,1,
+LATER TELL MAN,我晚點會告訴那個男人。,1,
+MOTHER WORK,我媽媽工作。,1,
+MAN WANT DRINK,那個男人想喝。,1,
+WALK LATER,我等一下要去散步。,1,
+NO LIKE APPLE,我不喜歡蘋果。,1,
+WORK LATER,我稍後要工作。,1,
+LATER TELL MAN,我等一下要告訴那個男人。,1,
+WANT PIZZA,我想要比薩。,1,
+MAN WANT DRINK,那個男人想喝點東西。,1,
+WALK LATER,我待會要去走路。,1,
+WHO WANT PIZZA,誰要披薩？,1,
+MOTHER WORK,我媽媽有工作。,1,
+MAN WANT DRINK,那個男人想喝一杯。,1,
+FAMILY EAT PIZZA,那家人吃披薩。,1,
+WALK LATER,我之後會走路。,1,
+YES GO SCHOOL,是的，我上學。,1,
+WORK LATER,我之後會去工作。,1,
+WANT PIZZA,我想要吃披薩。,1,
+WALK LATER,我等一下要走。,0,走 = 離開
+LATER TELL MAN,我之後會告訴那個男人。,1,
+WHAT DOG EAT,狗狗吃什麼？,1,
+FAMILY EAT PIZZA,家人吃披薩。,1,
+WALK LATER,我稍後會走路。,1,
+YES GO SCHOOL,是的，我去學校。,1,
+DOG WANT WHAT,狗狗想要什麼？,1,
+WANT COMPUTER,我想要電腦。,1,
+MOTHER LIKE PIZZA,我母親喜歡披薩。,1,
+WHAT DOG EAT,那個狗狗吃什麼？,1,
+MAN WANT DRINK,那個男人想喝水。,0,加了水
+WALK LATER,我待會要走動。,0,走動 ≠ 走路
+YES GO SCHOOL,是的，我要去學校。,1,
+WORK LATER,我後來要工作。,0,後來 = 過去
+LATER TELL MAN,我稍後要告訴那個男人。,1,
+DOG WANT WHAT,小狗想要什麼？,1,
+MOTHER WORK,我母親工作。,1,
+WHAT DOG EAT,那個狗兒吃什麼？,1,
+MAN WANT DRINK,那個男人想要喝水。,0,加了水
+WALK LATER,我待會兒走。,0,走 = 離開
+WORK LATER,我後來會工作。,0,後來 = 過去
+LATER TELL MAN,我後要告訴那個男人。,0,不通順
+WANT COMPUTER,我想要這台電腦。,1,
+MOTHER LIKE PIZZA,我媽媽喜歡比薩。,1,
+WHO GO SCHOOL,誰去上学？,1,学 是簡體（由程式判錯）
+WHO WANT PIZZA,誰想吃比薩？,1,
+MAN WANT DRINK,那男人想要喝飲料。,1,
+FAMILY EAT PIZZA,我和家人一起吃披薩。,0,主詞變成我
+WORK LATER,我較後會工作。,0,不通順
+WANT COMPUTER,我想用電腦。,0,want 變成用
+MOTHER LIKE PIZZA,我媽喜歡比薩。,1,
+WANT APPLE,我想吃一個蘋果。,1,
+LIKE SCHOOL,我喜欢學校。,1,欢 是簡體（由程式判錯）
+MOTHER WORK,我媽媽上班。,1,
+FAMILY EAT PIZZA,我和家人吃披薩。,0,主詞變成我
+WALK LATER,我會晚點散步。,1,
+WORK LATER,我會晚點上班。,1,
+WANT PIZZA,我想吃比薩。,1,
+WHAT WANT,你想什麼？,0,變成「你在想什麼」
+WANT COMPUTER,我想買一台電腦。,0,加了買
+MAN WANT DRINK,那男人想要喝 Drinks。,0,夾英文
+WALK LATER,我等一下再走。,0,走 = 離開
+MOTHER LIKE PIZZA,我媽喜歡披薩。,1,
+WALK LATER,我會稍後散步。,1,
+WORK LATER,我會晚點工作。,1,
