@@ -1,4 +1,4 @@
-# 筆電（Mac Apple Silicon）用：與伺服器相同版本，但 OpenCV 用有視窗的版本、torch 用一般版
+# 筆電（Mac Apple Silicon）用：mediapipe 與筆電實際安裝的 1.0.0 一致（伺服器是 1.0.1）；OpenCV 用有視窗的版本、torch 用一般版
 mediapipe==1.0.0  # 與筆電實際安裝的版本一致（伺服器是 1.0.1，見 STATUS.md）
 opencv-python==5.0.0.93
 numpy==2.4.6
