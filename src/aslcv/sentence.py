@@ -12,7 +12,8 @@ import urllib.request
 
 # 允許 LLM 補的功能詞（README §7.1：主詞、時態、冠詞、介係詞、助動詞）
 SUBJECTS = {"i", "you", "he", "she", "it", "we", "they", "me", "him", "her", "us", "them",
-            "my", "your", "his", "its", "our", "their", "mine", "yours", "someone", "somebody"}
+            "my", "your", "his", "its", "our", "their", "mine", "yours", "someone", "somebody",
+            "there"}  # 虛主詞（There is no time.），跟 It is time 的 it 同類；2026-09-27 規則補充
 ARTICLES = {"a", "an", "the", "some", "any"}
 PREPOSITIONS = {"to", "at", "in", "on", "for", "with", "from", "of", "by", "about", "into", "up"}
 AUXILIARIES = {"be", "am", "is", "are", "was", "were", "been", "being", "do", "does", "did", "done",

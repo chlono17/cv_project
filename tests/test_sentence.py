@@ -30,6 +30,13 @@ def test_contractions_pass():
     assert ok("What's the time?", "WHAT TIME")
 
 
+def test_dummy_subject_there():
+    assert ok("There is no time.", "NO TIME")
+    assert ok("There's no time.", "NO TIME")
+    assert not ok("There is no big time.", "NO TIME")          # 仍不可加內容詞
+    assert not ok("Is there time?", "TIME")                    # 沒疑問詞仍不可問句
+
+
 def test_rules_unchanged():
     assert not ok("I need a doctor.", "WANT DOCTOR")            # 換掉確認詞
     assert not ok("I want a big pizza.", "WANT PIZZA")          # 加內容詞
