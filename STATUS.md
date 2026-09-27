@@ -565,3 +565,11 @@ WLASL 授權為 C-UDA，僅限學術用途，請勿分享到專案成員以外�
 - 決策規則：「Webcam 評估的決策規則」一節（commit 5cc01fd 起，後續只補充主要結果來源與版本說明）
 - 特徵 a2d、前處理、LLM 造句規則（src/aslcv/sentence.py）、demo 流程
 - 唯一尚待完成的 session A 項目：照新參考影片重錄 WHAT 5 次，只重新評估 WHAT，並檢查 WHAT 與 WANT 是否互相認錯
+
+### 補登（2026-09-27 19:51:09 CST，在同步與評估新的 WHAT 之前；伺服器上尚無新 WHAT 檔案）
+
+1. **demo 句子備案規則**：新的 WHAT 在 5 次裡「前三名命中」不到 3 次（與 PIZZA、GO 同一條標準），
+   demo 就把 WHAT WANT 換成 **WHO WANT PIZZA**（Who wants pizza?，已確認通過 §7.1 造句規則）。
+   只影響 demo 句子，不影響 session B 對 30 個詞的評估
+2. **session A 全部 150 段用凍結後的最終模型重新評估一次**（GRU `29da7170…`、Transformer `328dba68…`、機率平均），
+   只用來報告，讓驗證集的數字都來自同一組模型；**已經做的決定（模型、門檻、PIZZA/GO 保留）不因此改變**

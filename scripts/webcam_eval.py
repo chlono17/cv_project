@@ -57,6 +57,15 @@ def decide(df):
         hits = int(x["rank"].between(1, 3).sum())
         print(f"3. {w.upper()}：前三名命中 {hits} / {len(x)} 次 → " + ("保留" if hits >= 3 else "換掉 demo 句子裡的這個詞")
               if len(x) else f"3. {w.upper()}：沒有錄到")
+    x = d[d.gloss == "what"]  # 備案規則（STATUS.md 補登，在看到新 WHAT 結果之前）
+    if len(x):
+        hits = int(x["rank"].between(1, 3).sum())
+        print(f"4. WHAT：前三名命中 {hits} / {len(x)} 次 → " + ("demo 保留 WHAT WANT" if hits >= 3
+              else "demo 把 WHAT WANT 換成 WHO WANT PIZZA（Who wants pizza?）"))
+    ww = d[d.gloss.isin(["what", "want"])]
+    if len(ww):
+        print("   WHAT ↔ WANT 互相認錯：" + "、".join(f"{t.upper()}→{p.upper()} {int(((ww.gloss == t) & (ww.pred == p)).sum())} 次"
+                                          for t, p in [("what", "want"), ("want", "what")]))
 
 
 def reextract(mp4_path):
