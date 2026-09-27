@@ -1,0 +1,150 @@
+"""即時 demo（筆電）：逐詞比劃 → 辨識前三名 → 比劃者確認 → LLM 造句。設計見 STATUS.md「Demo 設計」。
+
+  python scripts/demo.py                          # 一般模式：Enter 確認第 1 名，2 / 3 改選
+  python scripts/demo.py --confirm strict         # 退路模式：每個詞都要按 1 / 2 / 3 明確選
+  python scripts/demo.py --replay data/webcam/chuyi/sessionA   # 重播模式：空白鍵依序載入存好的 .npz（現場攝影機出問題時）
+
+按鍵：空白 = 開始/結束比一個詞　Enter/1/2/3 = 確認　r = 重比這個詞　d = 刪掉上一個詞
+      s = 送出（LLM 造句）　c = 清空重來　q = 離開
+畫面：已確認的詞序列（改選過的詞標成橘色並加 *）、「第一名猜對 X / N」、目前這個詞的前三名與機率、LLM 句子。
+LLM 只造句（src/aslcv/sentence.py，README §7.1 規則）；Ollama 連不到或兩次都不合規則時，直接顯示詞序列。
+錄製與 demo 共用 src/aslcv/live.py；送進 MediaPipe 的畫面不翻轉，只有預覽鏡像。
+"""
+import argparse
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+import torch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "scripts"))
+from aslcv.live import LiveCapture, Segment, draw_preview  # noqa: E402
+from aslcv.preprocess import preprocess  # noqa: E402
+from aslcv.sentence import make_sentence  # noqa: E402
+from webcam_eval import load_model, softmax  # noqa: E402
+
+WIN = "ASL demo"
+
+
+class DemoState:
+    """與畫面無關的狀態（方便在沒有螢幕的環境測試）。"""
+
+    def __init__(self, strict=False):
+        self.strict, self.words, self.pending, self.sentence = strict, [], None, None
+
+    def set_pending(self, names, probs):
+        self.pending = dict(names=list(names[:3]), probs=[float(p) for p in probs[:3]])
+        self.sentence = None
+
+    def confirm(self, k):
+        """k = 0/1/2（第幾名）；一般模式 Enter 傳 None = 第 1 名；退路模式不接受 None。"""
+        if self.pending is None or (k is None and self.strict):
+            return False
+        k = 0 if k is None else k
+        self.words.append(dict(word=self.pending["names"][k], rank=k + 1, top1=self.pending["names"][0]))
+        self.pending = None
+        return True
+
+    def top1_hits(self):
+        return sum(w["rank"] == 1 for w in self.words), len(self.words)
+
+
+def predict(model, kp):
+    net, cfg, mu, sd, glosses = model
+    x = preprocess(kp, cfg)
+    with torch.no_grad():
+        p = softmax(net(torch.tensor((x - mu) / sd, dtype=torch.float32)[None])[0].numpy())
+    order = np.argsort(-p)
+    return np.array(glosses)[order], p[order]
+
+
+def render(view, st, rec, llm_model):
+    h, w = view.shape[:2]
+    ov = view.copy(); cv2.rectangle(ov, (0, h - 190), (w, h), (0, 0, 0), -1); view = cv2.addWeighted(ov, 0.55, view, 0.45, 0)
+    x = 20
+    for item in st.words:  # 詞序列：改選過的詞橘色 + *
+        txt = item["word"].upper() + ("*" if item["rank"] != 1 else "")
+        col = (0, 140, 255) if item["rank"] != 1 else (255, 255, 255)
+        cv2.putText(view, txt, (x, h - 150), cv2.FONT_HERSHEY_SIMPLEX, 1.0, col, 2)
+        x += cv2.getTextSize(txt + " ", cv2.FONT_HERSHEY_SIMPLEX, 1.0, 2)[0][0]
+    hit, n = st.top1_hits()
+    cv2.putText(view, f"top-1 correct {hit}/{n}" + ("   (* = changed by signer)" if hit < n else ""), (20, h - 115),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.6, (200, 200, 200), 1)
+    if st.pending:
+        cand = "   ".join(f"{i + 1} {c.upper()} {p:.0%}" for i, (c, p) in enumerate(zip(st.pending["names"], st.pending["probs"])))
+        cv2.putText(view, cand, (20, h - 75), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
+        cv2.putText(view, "press 1/2/3" + ("" if st.strict else " or Enter") + " to confirm, r to redo",
+                    (20, h - 45), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 1)
+    if st.sentence:
+        cv2.putText(view, st.sentence, (20, h - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (120, 255, 120), 2)
+    status = "REC" if rec else ("confirm the word" if st.pending else "space = sign a word, s = make sentence")
+    cv2.putText(view, f"{status}   [{'strict' if st.strict else 'normal'} mode, LLM {llm_model}]", (20, 35),
+                cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255) if rec else (0, 200, 0), 2)
+    return view
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", default=str(ROOT / "models/final/gru_demo30_a2d.pt"))
+    ap.add_argument("--confirm", default="normal", choices=["normal", "strict"])
+    ap.add_argument("--llm-model", default="qwen2.5:7b", help="本機 Ollama 模型名稱")
+    ap.add_argument("--replay", help="重播模式：依序載入這個資料夾裡的 .npz，不開攝影機")
+    ap.add_argument("--camera", default="0")
+    a = ap.parse_args()
+    model = load_model(a.model)
+    st = DemoState(strict=a.confirm == "strict")
+    replay = sorted(Path(a.replay).glob("*.npz")) if a.replay else None
+    cam = None if replay else LiveCapture(a.camera)
+    seg, blank = None, np.zeros((720, 1280, 3), np.uint8)
+    while True:
+        if cam:
+            got = cam.read()
+            if got is None:
+                print("讀不到攝影機畫面"); break
+            frame, hands, score, pose = got
+            if seg is not None:
+                seg.add(frame, hands, score, pose, keep_frame=False)
+            view = draw_preview(frame, hands)
+        else:
+            view = blank.copy()
+        cv2.imshow(WIN, render(view, st, seg is not None, a.llm_model))
+        key = cv2.waitKey(1) & 0xFF
+        if key == ord(" ") and st.pending is None:
+            if replay:  # 重播：直接載入下一段
+                if replay:
+                    kp = dict(np.load(replay.pop(0))); st.set_pending(*predict(model, kp))
+            elif seg is None:
+                seg = Segment()
+            else:
+                s, seg = seg, None
+                if len(s) >= 5:
+                    st.set_pending(*predict(model, s.kp((frame.shape[1], frame.shape[0]))))
+        elif key in (13, 10):
+            st.confirm(None)
+        elif key in (ord("1"), ord("2"), ord("3")):
+            st.confirm(key - ord("1"))
+        elif key == ord("r"):
+            st.pending = None
+        elif key == ord("d") and st.words and st.pending is None:
+            st.words.pop()
+        elif key == ord("c"):
+            st = DemoState(strict=st.strict)
+        elif key == ord("s") and st.words and st.pending is None:
+            words = [w["word"] for w in st.words]
+            try:
+                sent, _ = make_sentence(words, a.llm_model)
+            except OSError:  # Ollama 沒開或連不到
+                sent = None
+            st.sentence = sent or ("[LLM unavailable] " + " ".join(w.upper() for w in words))
+        elif key == ord("q"):
+            break
+    if cam:
+        cam.close()
+    cv2.destroyAllWindows()
+
+
+if __name__ == "__main__":
+    main()

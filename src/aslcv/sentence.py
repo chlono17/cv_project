@@ -1,0 +1,85 @@
+"""LLM 造句（README §7.1）：詞序列已由辨識 + 比劃者確認，LLM 只負責造成英文句子。
+
+可以補：主詞、時態、冠詞、介係詞、助動詞（以及代名詞形式的主詞／受詞、所有格、疑問句的語序）。
+接受詞形變化：go → goes / going / went / gone，like → likes / liked，want → wanted … 。
+不可以：換掉或漏掉確認的詞、加入其他內容詞。
+check() 把句子拆成單字：每個字必須是確認詞的詞形變化，或下列允許補的功能詞；不合就重試一次，仍不合回傳 None，
+由呼叫端改顯示詞序列。make_sentence() 走本機 Ollama（http://localhost:11434）。
+"""
+import json
+import re
+import urllib.request
+
+# 允許 LLM 補的功能詞（README §7.1：主詞、時態、冠詞、介係詞、助動詞）
+SUBJECTS = {"i", "you", "he", "she", "it", "we", "they", "me", "him", "her", "us", "them",
+            "my", "your", "his", "its", "our", "their", "mine", "yours", "someone", "somebody"}
+ARTICLES = {"a", "an", "the", "some", "any"}
+PREPOSITIONS = {"to", "at", "in", "on", "for", "with", "from", "of", "by", "about", "into", "up"}
+AUXILIARIES = {"be", "am", "is", "are", "was", "were", "been", "being", "do", "does", "did", "done",
+               "have", "has", "had", "will", "would", "can", "could", "shall", "should", "may", "might", "must",
+               "not", "n't", "'s", "'re", "'m", "'ll", "'d", "'ve"}
+FUNCTION_WORDS = SUBJECTS | ARTICLES | PREPOSITIONS | AUXILIARIES
+# 不規則變化（其餘用規則：-s、-es、-ed、-ing、去 e 加 ing）
+IRREGULAR = {"go": {"goes", "going", "went", "gone"}, "be": {"is", "am", "are", "was", "were", "been", "being"},
+             "have": {"has", "had", "having"}, "eat": {"ate", "eaten", "eats", "eating"},
+             "drink": {"drank", "drunk", "drinks", "drinking"}, "tell": {"told", "tells", "telling"},
+             "man": {"men"}, "woman": {"women"}, "who": {"whom", "whose"}}
+
+SYSTEM = (
+    "You turn a sequence of American Sign Language glosses into one natural English sentence. "
+    "Keep every gloss, in order, as a word (inflection allowed: tense, plural, -ing, third person -s). "
+    "You may add only: a subject or object pronoun, articles, prepositions, auxiliary verbs (do, be, have, will, can…) "
+    "and change word order for a question. Do not add any other word. "
+    'Reply with JSON only: {"sentence": "..."}'
+)
+
+
+def forms(word):
+    w = word.lower()
+    f = {w, w + "s", w + "es", w + "ed", w + "d", w + "ing", w + "'s"}
+    if w.endswith("e"):
+        f.add(w[:-1] + "ing")
+    if w.endswith("y"):
+        f |= {w[:-1] + "ies", w[:-1] + "ied"}
+    return f | IRREGULAR.get(w, set())
+
+
+def tokens(sentence):
+    return re.findall(r"[a-z]+(?:'[a-z]+)?|n't", sentence.lower().replace("’", "'"))
+
+
+def check(sentence, words):
+    """回傳 (ok, 缺少的確認詞, 多出來的非功能詞)。"""
+    toks = tokens(sentence)
+    missing = [w for w in words if not (forms(w) & set(toks))]
+    allowed = set().union(*(forms(w) for w in words)) | FUNCTION_WORDS
+    extra = [t for t in toks if t not in allowed and t.split("'")[0] not in allowed]
+    return not missing and not extra, missing, extra
+
+
+def _chat(messages, model, host):
+    body = dict(model=model, stream=False, format="json", options=dict(temperature=0, seed=0), messages=messages)
+    req = urllib.request.Request(f"{host}/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.loads(r.read())["message"]["content"]
+
+
+def make_sentence(words, model="qwen2.5:14b", host="http://localhost:11434"):
+    """回傳 (句子或 None, 紀錄)。None 代表兩次都不合規則，呼叫端應直接顯示詞序列。"""
+    msgs = [dict(role="system", content=SYSTEM), dict(role="user", content=" ".join(w.upper() for w in words))]
+    log = []
+    for attempt in range(2):
+        raw = _chat(msgs, model, host)
+        try:
+            sent = str(json.loads(raw)["sentence"]).strip()
+        except (ValueError, KeyError, TypeError):
+            sent, ok, missing, extra = "", False, list(words), []
+        else:
+            ok, missing, extra = check(sent, words)
+        log.append(dict(attempt=attempt + 1, sentence=sent, ok=ok, missing=missing, extra=extra))
+        if ok:
+            return sent, log
+        problem = (f"missing {missing}" if missing else "") + (f" added words not allowed {extra}" if extra else "")
+        msgs += [dict(role="assistant", content=raw),
+                 dict(role="user", content=f"Invalid: {problem.strip()}. Follow the rules. JSON only.")]
+    return None, log
