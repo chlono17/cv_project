@@ -4,9 +4,9 @@
   python scripts/demo.py --confirm strict         # 退路模式：每個詞都要按 1 / 2 / 3 明確選
   python scripts/demo.py --replay data/webcam/chuyi/sessionA   # 重播模式：空白鍵依序載入存好的 .npz（現場攝影機出問題時）
 
-按鍵：空白 = 開始/結束比一個詞　Enter/1/2/3 = 確認　r = 重比這個詞　d = 刪掉上一個詞
+按鍵：空白 = 開始/結束比一個詞　Enter/1/2/3 = 確認　r = 前三名都不對，丟掉重比（畫面記一次）　d = 刪掉上一個詞
       s = 送出（LLM 造句）　c = 清空重來　q = 離開
-畫面：已確認的詞序列（改選過的詞標成橘色並加 *）、「第一名猜對 X / N」、目前這個詞的前三名與機率、LLM 句子。
+畫面：已確認的詞序列（改選過的詞標成橘色並加 *）、「第一名猜對 X / N」、重比次數、目前這個詞的前三名與機率、LLM 句子。
 LLM 只造句（src/aslcv/sentence.py，README §7.1 規則）；Ollama 連不到或兩次都不合規則時，直接顯示詞序列。
 錄製與 demo 共用 src/aslcv/live.py；送進 MediaPipe 的畫面不翻轉，只有預覽鏡像。
 """
@@ -34,6 +34,7 @@ class DemoState:
 
     def __init__(self, strict=False):
         self.strict, self.words, self.pending, self.sentence = strict, [], None, None
+        self.redos = 0  # 前三名都不對、丟掉重比的次數
 
     def set_pending(self, names, probs):
         self.pending = dict(names=list(names[:3]), probs=[float(p) for p in probs[:3]])
@@ -46,6 +47,13 @@ class DemoState:
         k = 0 if k is None else k
         self.words.append(dict(word=self.pending["names"][k], rank=k + 1, top1=self.pending["names"][0]))
         self.pending = None
+        return True
+
+    def redo(self):
+        """前三名都不對：丟掉這個詞、記一次重比。"""
+        if self.pending is None:
+            return False
+        self.pending, self.redos = None, self.redos + 1
         return True
 
     def top1_hits(self):
@@ -71,12 +79,12 @@ def render(view, st, rec, llm_model):
         cv2.putText(view, txt, (x, h - 150), cv2.FONT_HERSHEY_SIMPLEX, 1.0, col, 2)
         x += cv2.getTextSize(txt + " ", cv2.FONT_HERSHEY_SIMPLEX, 1.0, 2)[0][0]
     hit, n = st.top1_hits()
-    cv2.putText(view, f"top-1 correct {hit}/{n}" + ("   (* = changed by signer)" if hit < n else ""), (20, h - 115),
+    cv2.putText(view, f"top-1 correct {hit}/{n}   re-signed {st.redos}" + ("   (* = changed by signer)" if hit < n else ""), (20, h - 115),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, (200, 200, 200), 1)
     if st.pending:
         cand = "   ".join(f"{i + 1} {c.upper()} {p:.0%}" for i, (c, p) in enumerate(zip(st.pending["names"], st.pending["probs"])))
         cv2.putText(view, cand, (20, h - 75), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
-        cv2.putText(view, "press 1/2/3" + ("" if st.strict else " or Enter") + " to confirm, r to redo",
+        cv2.putText(view, "press 1/2/3" + ("" if st.strict else " or Enter") + " to confirm, r = none correct, sign again",
                     (20, h - 45), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 1)
     if st.sentence:
         cv2.putText(view, st.sentence, (20, h - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (120, 255, 120), 2)
@@ -127,7 +135,7 @@ def main():
         elif key in (ord("1"), ord("2"), ord("3")):
             st.confirm(key - ord("1"))
         elif key == ord("r"):
-            st.pending = None
+            st.redo()
         elif key == ord("d") and st.words and st.pending is None:
             st.words.pop()
         elif key == ord("c"):

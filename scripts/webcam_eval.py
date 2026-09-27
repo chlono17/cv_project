@@ -36,6 +36,25 @@ def softmax(x):
     e = np.exp(x - x.max()); return e / e.sum()
 
 
+def decide(df):
+    """依 STATUS.md「Webcam 評估的決策規則」（評估前定下）印出判斷。"""
+    t1 = df.groupby("model").apply(lambda d: (d["rank"] == 1).mean() * 100)
+    print("\n== 決策規則")
+    base = "機率平均" if "機率平均" in t1 else t1.idxmax()
+    better = [m for m in t1.index if m != base and t1[m] - t1[base] >= 5]
+    print(f"1. 模型：{base} {t1[base]:.1f}%；" + (f"改用 {better[0]}（高 {t1[better[0]] - t1[base]:.1f} 點）" if better
+          else "沒有單一模型高 5 點以上 → 維持" + base))
+    chosen = better[0] if better else base
+    print(f"2. 門檻 60%：{chosen} {t1[chosen]:.1f}% → " + ("通過" if t1[chosen] >= 60 else
+          "未通過：先看偵測失敗率，再用 session A 微調、另錄 session B 測試"))
+    d = df[df.model == chosen]
+    for w in ["pizza", "go"]:
+        x = d[d.gloss == w]
+        hits = int(x["rank"].between(1, 3).sum())
+        print(f"3. {w.upper()}：前三名命中 {hits} / {len(x)} 次 → " + ("保留" if hits >= 3 else "換掉 demo 句子裡的這個詞")
+              if len(x) else f"3. {w.upper()}：沒有錄到")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--signer", default="*")
@@ -75,6 +94,7 @@ def main():
     per = df[df.gloss.isin(core)].pivot_table(index="gloss", columns="model", values="rank",
                                               aggfunc=lambda r: f"{(r == 1).mean():.0%}/{r.between(1, 3).mean():.0%}")
     print("\n== 10 個核心詞（top-1 / top-3）"); print(per.reindex(core).to_string())
+    decide(df)
     for name, d in df.groupby("model", sort=False):
         wrong = d[d["rank"] != 1]
         if len(wrong):

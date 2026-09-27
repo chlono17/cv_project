@@ -2,7 +2,7 @@
 
 可以補：主詞、時態、冠詞、介係詞、助動詞（以及代名詞形式的主詞／受詞、所有格、疑問句的語序）。
 接受詞形變化：go → goes / going / went / gone，like → likes / liked，want → wanted … 。
-不可以：換掉或漏掉確認的詞、加入其他內容詞。
+不可以：換掉或漏掉確認的詞、加入其他內容詞；詞序列沒有疑問詞（WHAT、WHO…）時不可以輸出問句。
 check() 把句子拆成單字：每個字必須是確認詞的詞形變化，或下列允許補的功能詞；不合就重試一次，仍不合回傳 None，
 由呼叫端改顯示詞序列。make_sentence() 走本機 Ollama（http://localhost:11434）。
 """
@@ -19,6 +19,8 @@ AUXILIARIES = {"be", "am", "is", "are", "was", "were", "been", "being", "do", "d
                "have", "has", "had", "will", "would", "can", "could", "shall", "should", "may", "might", "must",
                "not", "n't", "'s", "'re", "'m", "'ll", "'d", "'ve"}
 FUNCTION_WORDS = SUBJECTS | ARTICLES | PREPOSITIONS | AUXILIARIES
+WH_WORDS = {"what", "who", "where", "when", "why", "how", "which", "whose", "whom"}
+AUX_START = AUXILIARIES - {"not", "n't", "'s", "'re", "'m", "'ll", "'d", "'ve", "be", "been", "being", "done"}
 # 不規則變化（其餘用規則：-s、-es、-ed、-ing、去 e 加 ing）
 IRREGULAR = {"go": {"goes", "going", "went", "gone"}, "be": {"is", "am", "are", "was", "were", "been", "being"},
              "have": {"has", "had", "having"}, "eat": {"ate", "eaten", "eats", "eating"},
@@ -29,7 +31,8 @@ SYSTEM = (
     "You turn a sequence of American Sign Language glosses into one natural English sentence. "
     "Keep every gloss, in order, as a word (inflection allowed: tense, plural, -ing, third person -s). "
     "You may add only: a subject or object pronoun, articles, prepositions, auxiliary verbs (do, be, have, will, can…) "
-    "and change word order for a question. Do not add any other word. "
+    "and change word order for a question. Make it a question only if the glosses contain a question word "
+    "(WHAT, WHO, WHERE, WHEN, WHY, HOW, WHICH); otherwise write a statement. Do not add any other word. "
     'Reply with JSON only: {"sentence": "..."}'
 )
 
@@ -48,12 +51,19 @@ def tokens(sentence):
     return re.findall(r"[a-z]+(?:'[a-z]+)?|n't", sentence.lower().replace("’", "'"))
 
 
+def is_question(sentence):
+    toks = tokens(sentence)
+    return sentence.strip().endswith("?") or bool(toks and toks[0] in AUX_START)
+
+
 def check(sentence, words):
-    """回傳 (ok, 缺少的確認詞, 多出來的非功能詞)。"""
+    """回傳 (ok, 缺少的確認詞, 多出來的非功能詞)。沒有疑問詞卻輸出問句時，extra 會包含 "<question>"。"""
     toks = tokens(sentence)
     missing = [w for w in words if not (forms(w) & set(toks))]
     allowed = set().union(*(forms(w) for w in words)) | FUNCTION_WORDS
     extra = [t for t in toks if t not in allowed and t.split("'")[0] not in allowed]
+    if is_question(sentence) and not (set(w.lower() for w in words) & WH_WORDS):
+        extra.append("<question>")
     return not missing and not extra, missing, extra
 
 
@@ -79,7 +89,10 @@ def make_sentence(words, model="qwen2.5:14b", host="http://localhost:11434"):
         log.append(dict(attempt=attempt + 1, sentence=sent, ok=ok, missing=missing, extra=extra))
         if ok:
             return sent, log
-        problem = (f"missing {missing}" if missing else "") + (f" added words not allowed {extra}" if extra else "")
+        q = "<question>" in extra
+        extra = [e for e in extra if e != "<question>"]
+        problem = ((f"missing {missing}" if missing else "") + (f" added words not allowed {extra}" if extra else "")
+                   + (" it must be a statement, not a question, because there is no question word" if q else ""))
         msgs += [dict(role="assistant", content=raw),
                  dict(role="user", content=f"Invalid: {problem.strip()}. Follow the rules. JSON only.")]
     return None, log
