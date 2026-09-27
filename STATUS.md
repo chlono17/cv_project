@@ -617,3 +617,34 @@ WLASL 授權為 C-UDA，僅限學術用途，請勿分享到專案成員以外�
   1. 保留原句的作用：兩個詞「動詞 + 名詞」，由 LLM 補主詞和冠詞（原句 NEED DOCTOR → I need a doctor.）
   2. 只用 session A 與 session B **兩次第一名都至少 4/5** 的詞（部署設定：機率平均；主要結果：伺服器重抽）
   3. 句子要能通過 §7.1 造句規則（src/aslcv/sentence.py）
+
+### 符合條件的候選句（依上面條件；A/B 第一名都 ≥ 4/5 的詞共 20 個，DOCTOR 為 3/5、4/5 不符合）
+
+用伺服器上三個 LLM（qwen2.5:14b、qwen2:7b、mistral:7b）各試一次，看是否補主詞與冠詞（原句作用）：
+
+| 候選 | 補主詞 | 補冠詞 | 例句 |
+|---|---|---|---|
+| **WANT COMPUTER** | 3/3 | 3/3 | I want a computer. / You want a computer. |
+| WANT DRINK | 3/3 | 1/3 | I want a drink.（另兩個模型寫成 You want to drink.） |
+| HELP MAN | 0/3 | 2/3 | Help the man. |
+| WANT CANDY、LIKE BASKETBALL、EAT CANDY、PLAY BASKETBALL | 2~3/3 | 0/3 | 名詞本身不加冠詞（I like basketball.） |
+
+- 多數需要重試一次：第一次常寫成問句（Do you want a computer?），被「沒有疑問詞不可問句」擋下
+- 主詞由 LLM 猜（I / You 不一定），與原句相同
+
+### NEED 錯誤分析（只分析、不修改；`outputs/figures/need_compare.mp4`、`data/reference/need_grid.mp4`）
+
+- 結果（最終模型，機率平均）：session A 第一名 1/5、前三名 4/5；session B 第一名 1/5、前三名 1/5；兩次的第一名多是 DEAF
+- 比法：A、B 的錄影到參考影片的關鍵點距離相近（平均 10.1 vs 10.8；各有一段偏離：A3、B1），且都遠小於 WLASL NEED 影片彼此的距離（中位數 19.9）
+  → 兩次都有照著參考影片比，差別不在比法
+- 差別在**速度**：B 每段平均 1.81 秒，A 2.49 秒（短 27%，B4 只有 1.40 秒）；手部偵測率 B 反而較高（0.86 vs 0.72）
+  → 推測：比得更快時，NEED 從前三名掉出，換成 DOG / LATER；NEED↔DEAF 的混淆在 A 就已存在（A 的第一名也多是 DEAF）
+- 模型本身的弱點：NEED 是 30 詞中訓練影片最少的（6 支），資料集 CV 的第一名也只有 67%
+- 參考影片 37884：依關鍵點距離是 NEED 6 支中**最不離群**的一支（6/6，z −1.35）；是否為多數比法由使用者看 need_grid.mp4 確認
+
+### 95% 信賴區間（Wilson，150 段）
+
+- session B：top-1 76.7%，[69.3%, 82.7%]（約 ±7 點）；top-3 94.0%，[89.0%, 96.8%]
+- session A：top-1 78.0%，[70.7%, 83.9%]；top-3 96.7%，[92.4%, 98.6%]
+- session A（78.0%）與資料集 signer 5 折（80.5%）都落在 session B 的區間內 → **webcam 與資料集、兩次 session 之間沒有明顯落差**
+- 限制：區間假設 150 段彼此獨立；實際上是同一個人、同一組詞重複錄，段落之間相關，真正的不確定性比這個區間更大
