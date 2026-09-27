@@ -57,8 +57,8 @@ def fit_and_save(X, Xa, m, idx, out, a):
     tr = np.setdiff1d(np.arange(len(sub)), val)
 
     t = time.time()
-    model = TorchModel(len(glosses), a.seed, epochs=a.epochs, batch=128, lr=2e-3,
-                       hidden=a.hidden, layers=a.layers).fit(
+    model = TorchModel(len(glosses), a.seed, epochs=a.epochs, batch=128, lr=a.lr,
+                       hidden=a.hidden, layers=a.layers, net=a.net).fit(
         X[idx][tr], y[tr], Xa[idx][tr])
     s = model.scores(X[idx][val])
     acc1, acc5 = topk_acc(s, y[val], 1), topk_acc(s, y[val], 5)
@@ -66,7 +66,7 @@ def fit_and_save(X, Xa, m, idx, out, a):
           f"trained in {time.time() - t:.0f}s; val top1={acc1:.3f} top5={acc5:.3f}", flush=True)
     out.parent.mkdir(parents=True, exist_ok=True)
     torch.save(dict(state_dict=model.net.state_dict(), mu=model.mu, sd=model.sd, cfg=dataclasses.asdict(CFG),
-                    arch=dict(hidden=a.hidden, layers=a.layers), glosses=glosses, val_top1=acc1, val_top5=acc5,
+                    arch=dict(net=a.net, hidden=model.hidden, layers=model.layers), glosses=glosses, val_top1=acc1, val_top5=acc5,
                     n_train=len(tr), epochs=a.epochs), out)
 
 
@@ -79,7 +79,9 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--strict", action="store_true", help="每個詞彙 × 每一折排除測試比劃者，各預訓練一次")
     ap.add_argument("--hidden", type=int, default=128, help="GRU 每個方向的維度")
-    ap.add_argument("--layers", type=int, default=2)
+    ap.add_argument("--layers", type=int, default=None, help="預設 GRU 2 層、Transformer 4 層")
+    ap.add_argument("--net", default="gru", choices=["gru", "transformer"])
+    ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--feat", default="2d", choices=list(FEATURE_SETS), help="特徵組合（見 preprocess.FEATURE_SETS）")
     ap.add_argument("--tag", default="", help="--strict 時的輸出資料夾名稱：models/pretrain/strict_<tag>/")
     a = ap.parse_args()

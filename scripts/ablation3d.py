@@ -37,14 +37,19 @@ PAIRS = [("want", "what"), ("tell", "who"), ("candy", "apple"), ("computer", "wo
          ("shirt", "thursday"), ("cool", "candy"), ("drink", "cow")]
 
 
-def strict_ckpt(feat, hidden, vocab, fold):
-    return ROOT / f"models/pretrain/strict_{feat}_h{hidden}e60/{vocab}_fold{fold}.pt"
+def _tag(feat, hidden, net):  # GRU 沿用舊命名；Transformer 用 tf<d_model>
+    return f"{feat}_h{hidden}e60" if net == "gru" else f"{feat}_tf{hidden}e60"
 
 
-def run(vocab, feat, hiddens, seeds, official, k_aug):
+def strict_ckpt(feat, hidden, vocab, fold, net="gru"):
+    return ROOT / f"models/pretrain/strict_{_tag(feat, hidden, net)}/{vocab}_fold{fold}.pt"
+
+
+def run(vocab, feat, hiddens, seeds, official, k_aug, net="gru"):
     cfg = FEATURE_SETS[feat]
+    label = feat if net == "gru" else f"{feat}_tf"  # 結果檔的 feat 欄位；Transformer 加 _tf
     OUT.mkdir(parents=True, exist_ok=True)
-    csv, pcsv = OUT / f"{vocab}_{feat}.csv", OUT / f"preds_{vocab}_{feat}.csv"
+    csv, pcsv = OUT / f"{vocab}_{label}.csv", OUT / f"preds_{vocab}_{label}.csv"
     done = set(map(tuple, pd.read_csv(csv, dtype=str)[KEYS].values)) if csv.exists() else set()
     X, y, meta, glosses = load_dataset(cfg, DEMO30 if vocab == "demo30" else None)
     Xa = load_augmented(meta, cfg, k=k_aug)
@@ -52,32 +57,33 @@ def run(vocab, feat, hiddens, seeds, official, k_aug):
     names = np.array(glosses)
 
     def fit_eval(tr, te, init, hidden, seed, fold, split):
-        key = (vocab, feat, str(hidden), str(seed), str(fold), split)
+        key = (vocab, label, str(hidden), str(seed), str(fold), split)
         if key in done:
             return
         t = time.time()
-        m = TorchModel(len(glosses), seed, init=str(init), **FINETUNE).fit(X[tr], y[tr], Xa[tr])
+        kw = dict(FINETUNE, lr=5e-4) if net == "transformer" else FINETUNE
+        m = TorchModel(len(glosses), seed, init=str(init), **kw).fit(X[tr], y[tr], Xa[tr])
         s = m.scores(X[te])
         row = dict(zip(KEYS, key), n_train=len(tr), n_test=len(te), fit_s=round(time.time() - t, 1),
                    top1=topk_acc(s, y[te], 1), top3=topk_acc(s, y[te], 3))
         pd.DataFrame([row]).to_csv(csv, mode="a", header=not csv.exists(), index=False)
         if split != "inner":
-            pd.DataFrame(dict(vocab=vocab, feat=feat, hidden=hidden, seed=seed, fold=fold, split=split,
+            pd.DataFrame(dict(vocab=vocab, feat=label, hidden=hidden, seed=seed, fold=fold, split=split,
                               video_id=meta.video_id.iloc[te].to_numpy(), gloss=names[y[te]],
                               pred=names[s.argmax(1)])).to_csv(pcsv, mode="a", header=not pcsv.exists(), index=False)
-        print(f"{vocab} {feat} h{hidden} seed{seed} fold{fold} {split}: top1={row['top1']:.3f}", flush=True)
+        print(f"{vocab} {label} h{hidden} seed{seed} fold{fold} {split}: top1={row['top1']:.3f}", flush=True)
 
     folds = signer_folds(y, signers, seed=0)
     for hidden in hiddens:
         for seed in seeds:
             for fold, (tr, te) in enumerate(folds):
-                init = strict_ckpt(feat, hidden, vocab, fold)
+                init = strict_ckpt(feat, hidden, vocab, fold, net)
                 itr, iva = signer_folds(y[tr], signers[tr], n_splits=4, seed=0)[0]
                 fit_eval(tr[itr], tr[iva], init, hidden, seed, fold, "inner")
                 fit_eval(tr, te, init, hidden, seed, fold, "outer")
             if official:
                 tr, te = official_split(meta)
-                fit_eval(tr, te, ROOT / f"models/pretrain/rest_{feat}_h{hidden}e60.pt", hidden, seed, 0, "official")
+                fit_eval(tr, te, ROOT / f"models/pretrain/rest_{_tag(feat, hidden, net)}.pt", hidden, seed, 0, "official")
 
 
 COMPARISONS = [  # (基準, 比較對象, 說明)
@@ -161,6 +167,7 @@ if __name__ == "__main__":
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     ap.add_argument("--official", action="store_true")
     ap.add_argument("--k-aug", type=int, default=10)
+    ap.add_argument("--net", default="gru", choices=["gru", "transformer"])
     ap.add_argument("--summary", action="store_true")
     ap.add_argument("--paired", action="store_true")
     a = ap.parse_args()
@@ -169,4 +176,4 @@ if __name__ == "__main__":
     elif a.summary:
         summary()
     else:
-        run(a.vocab, a.feat, a.hidden, a.seeds, a.official, a.k_aug)
+        run(a.vocab, a.feat, a.hidden, a.seeds, a.official, a.k_aug, a.net)

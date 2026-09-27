@@ -42,17 +42,43 @@ class GRUNet(nn.Module):
         return self.head(torch.cat([h.mean(1), h.max(1).values], 1))
 
 
+class TransformerNet(nn.Module):
+    """只用 encoder 的 Transformer，架構依 Roh et al. 2024（LREC-COLING SLTAT，§4.3）：
+    4 層 vanilla encoder、可學習的位置編碼、串接一個 class token，最後對 class token 接線性層。
+    論文沒寫的超參數事先固定：heads = 4、前饋 = 4 × d_model、dropout = 0.1、pre-LN；d_model 由內層驗證選。
+    每一幀是一個 token（32 幀 → 32 個 token + 1 個 class token）。"""
+
+    def __init__(self, d_in, n_classes, hidden=128, layers=4, heads=4, dropout=0.1, max_len=64):
+        super().__init__()
+        self.inp = nn.Linear(d_in, hidden)
+        self.cls = nn.Parameter(torch.zeros(1, 1, hidden))
+        self.pos = nn.Parameter(torch.randn(1, max_len + 1, hidden) * 0.02)
+        layer = nn.TransformerEncoderLayer(hidden, heads, 4 * hidden, dropout, batch_first=True, norm_first=True)
+        self.enc = nn.TransformerEncoder(layer, layers, enable_nested_tensor=False)
+        self.norm = nn.LayerNorm(hidden)
+        self.head = nn.Linear(hidden, n_classes)
+
+    def forward(self, x):
+        h = self.inp(x)
+        h = torch.cat([self.cls.expand(len(h), -1, -1), h], 1) + self.pos[:, : h.shape[1] + 1]
+        return self.head(self.norm(self.enc(h))[:, 0])
+
+
+NETS = {"gru": GRUNet, "transformer": TransformerNet}
+
+
 class TorchModel:
     """固定 epoch 數訓練（不看 test 做 early stopping），特徵以 train 的平均/標準差標準化。"""
 
     def __init__(self, n_classes, seed=0, epochs=150, lr=1e-3, batch=32, device=None, init=None, enc_lr_mult=1.0,
-                 hidden=128, layers=2):
+                 hidden=128, layers=None, net="gru"):
         """init: 預訓練檔（scripts/pretrain.py 產生）。有給時載入 encoder 權重與其標準化參數，只重新初始化分類層，
         GRU 大小也改用檔案裡記錄的；enc_lr_mult: encoder 學習率相對分類層的倍數（微調時通常 < 1）。"""
         self.n_classes, self.seed, self.epochs, self.lr, self.batch = n_classes, seed, epochs, lr, batch
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.init, self.enc_lr_mult = init, enc_lr_mult
-        self.hidden, self.layers = hidden, layers
+        self.net_kind = net
+        self.hidden, self.layers = hidden, layers if layers is not None else (4 if net == "transformer" else 2)
 
     def fit(self, X, y, X_aug=None):
         """X_aug: (N, k, L, D) 增強版本；有給時每個 batch 對每筆隨機選原版或其中一個增強版。"""
@@ -61,14 +87,16 @@ class TorchModel:
         if ckpt is not None:  # 沿用預訓練時的標準化與 GRU 大小，encoder 的輸入尺度和權重形狀才一致
             self.mu, self.sd = ckpt["mu"], ckpt["sd"]
             arch = ckpt.get("arch", {})  # 較早的預訓練檔沒有記錄，即預設的 128 / 2
-            self.hidden, self.layers = arch.get("hidden", 128), arch.get("layers", 2)
+            self.net_kind = arch.get("net", "gru")
+            self.hidden = arch.get("hidden", 128)
+            self.layers = arch.get("layers", 4 if self.net_kind == "transformer" else 2)
         else:
             self.mu = X.reshape(-1, X.shape[-1]).mean(0)
             self.sd = X.reshape(-1, X.shape[-1]).std(0) + 1e-6
         Xall = X[:, None] if X_aug is None else np.concatenate([X[:, None], X_aug], 1)
         Xt = torch.tensor((Xall - self.mu) / self.sd, dtype=torch.float32, device=self.device)  # (N, V, L, D)
         yt = torch.tensor(y, device=self.device)
-        self.net = GRUNet(X.shape[-1], self.n_classes, hidden=self.hidden, layers=self.layers).to(self.device)
+        self.net = NETS[self.net_kind](X.shape[-1], self.n_classes, hidden=self.hidden, layers=self.layers).to(self.device)
         if ckpt is not None:
             enc = {k: v for k, v in ckpt["state_dict"].items() if not k.startswith("head.")}
             self.net.load_state_dict(enc, strict=False)
