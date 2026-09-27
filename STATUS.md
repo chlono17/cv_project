@@ -410,10 +410,11 @@ WLASL 授權為 C-UDA，僅限學術用途，請勿分享到專案成員以外�
 3. PIZZA、GO：webcam 5 次裡「前三名命中」**不到 3 次**，就把 demo 句子裡的這個詞換掉（換詞需在報告註明是依辨識結果）
 4. 這些規則在看到 session A 結果之前寫定；評估時照規則判斷，不事後調整
 5. 補充（2026-09-27，仍在評估前）：**主要結果用伺服器 mediapipe 1.0.1 從原始錄影 .mp4 重抽的關鍵點**，規則 1~3 只套用在主要結果；
-   筆電錄製時即時抽的關鍵點另外比一次（`webcam_eval.py --source both`，並列出兩者第一名一致率）
+   筆電版本改成錄完後用存下的影片在筆電上離線抽（`scripts/extract_webcam_local.py` → data/webcam_laptop/），另外比一次
+   （`webcam_eval.py --source both`，並列出兩者第一名一致率）
 6. 版本（2026-09-27）：筆電 mediapipe **1.0.0**、伺服器 **1.0.1**（兩邊用同一份 .task 模型檔）。
    訓練資料與主要結果都是伺服器 1.0.1 抽的，所以主要結果不受版本差影響；「即時 vs 重抽」的比較同時反映版本差與影片重新壓縮，無法分開
-7. 錄製順序：5 輪，每輪 30 詞打亂（種子由 signer + session 決定，存成 order.csv）；參考影片只在第 1 輪自動播，之後按 p 才播
+7. 錄製順序：5 輪，每輪 30 詞打亂（種子由 signer + session 決定，存成 order.csv）；**每一段開始前都自動播參考影片**（2026-09-27 改）
 
 ## PIZZA、GO 失敗影片調查（2026-09-27，`outputs/error_analysis/pizza_go_videos.csv`、`outputs/figures/contact_{pizza,go}.jpg`）
 
@@ -496,3 +497,23 @@ WLASL 授權為 C-UDA，僅限學術用途，請勿分享到專案成員以外�
   所以**很可能都有**，但 ASL Citizen 收的是哪個變體、與 WLASL 的比法是否相同，要看 zip 裡的切分清單才能確認（未確認）
 - 若採用：只用它的 test（11 位未見過的錄製者），依變體對應 30 詞；關鍵點與衍生資料也屬「修改後的資料」，不可放上 GitHub 或分享給組員以外
 - 論文：Desai et al. (2023), *ASL Citizen: A Community-Sourced Dataset for Advancing Isolated Sign Language Recognition*（arXiv:2304.05934）
+
+## 作廢：chuyi session A（2026-09-27 17:10～18:00 錄製）
+
+- **作廢，不評估、不拿來做任何決定或訓練**；伺服器上的檔案移到 `data/webcam_invalid/chuyi_sessionA_0927/`
+  （伺服器上只有 9 段的 .mp4 + .npz，沒有 log.csv / order.csv，同步可能中斷；筆電那份 35 段已移到筆電的 data/webcam_invalid/）
+- 作廢時伺服器上**沒有跑過任何評估**（outputs/webcam/ 為空、沒有重抽快取），所以沒有結果需要作廢
+- 原因：
+  1. 錄的時候還沒練習
+  2. 第 2 輪起沒有播參考影片，不知道要比什麼
+  3. 前 33 段沒有記錄用的是哪個鏡頭
+- 之後的 session A 重新錄；session 名稱沿用 A（舊資料已移出 data/webcam/，不會混在一起）
+
+## 錄製工具改版（2026-09-27，作廢事件後）
+
+- 每一段開始前都自動播參考影片（每一輪都播）；播完畫面中央顯示大字的詞與「press SPACE to start, press again when done」；p 可重播
+- 品質檢查：短於 1 秒、或預覽中偵測到手的幀不到 20% 的片段**不存**，畫面提示重錄，記在 rejects.csv
+- 原始影片以鏡頭原本的幀率存（背景執行緒逐幀寫入，約 30 fps），每幀時間戳存 `<stem>_ts.npy`；MediaPipe 只用來畫預覽、算偵測率，跑不及就跳幀
+- 錄製時不再存關鍵點；伺服器從 .mp4 重抽（主要結果），筆電版錄完後用 `scripts/extract_webcam_local.py` 離線抽
+- log.csv 欄位：file, gloss, rep, frames, seconds, fps（實際）, preview_frames, hand_detect, time, camera
+- demo（scripts/demo.py）仍用即時抽的關鍵點，不受影響

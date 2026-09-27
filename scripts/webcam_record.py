@@ -1,17 +1,20 @@
-"""筆電 webcam 錄製工具（§3.3 自錄測試集）。每個詞先播放 WLASL 參考影片，空白鍵開始／結束一段，存關鍵點與原始影片。
+"""筆電 webcam 錄製工具（§3.3 自錄測試集）：每一段開始前都播 WLASL 參考影片，空白鍵開始／結束一段，存原始影片。
 
   python scripts/webcam_record.py --signer chuyi --session A --reps 5
   python scripts/webcam_record.py --signer chuyi --session A --words want pizza --reps 2   # 只錄指定詞
-session 名稱：A = 可拿來微調的第一輪；B 與其他人的資料只當測試（README §3.3）。
-
   python scripts/webcam_record.py --self-check      # 安裝後檢查（攝影機、MediaPipe、視窗、模型）
+session 名稱：A = 驗證（選模型、換詞、必要時微調）；B 與其他組員 = 最終測試（見 STATUS.md）。
+
 順序：5 輪（--reps），每輪把 30 詞打亂一次；順序依 signer + session 固定並存成 order.csv，中斷後照同一順序接著錄。
-參考影片只在第 1 輪自動播放；第 2 輪起按 p 才播。
-按鍵：空白 = 開始/結束錄製　p = 播放參考影片　r = 重錄上一段　n = 跳過這個詞　q = 離開（已錄的都會保留）
-參考影片：data/reference/<gloss>.mp4（scripts/make_reference.py 產生）；沒有就略過播放。
-輸出：data/webcam/<signer>/session<k>/<gloss>_<n>.npz（格式與 data/keypoints 相同）、.mp4（原始畫面）、log.csv
+每一段開始前自動播放參考影片（每一輪都播）；播完畫面顯示大字的詞與「按空白鍵開始，比完再按一次」；p 可重播。
+按鍵：空白 = 開始/結束錄製　p = 重播參考影片　r = 重錄上一段　n = 跳過這個詞　q = 離開（已錄的都會保留）
+
+錄製：背景執行緒以鏡頭原本的幀率（約 30 fps）把每一幀寫進 .mp4，並記下每幀時間戳（<stem>_ts.npy）；
+MediaPipe 只用來畫預覽、算偵測率，跑不及就跳幀。關鍵點不在錄製時存：伺服器從 .mp4 重抽（主要結果），
+筆電版本錄完後用 scripts/extract_webcam_local.py 離線抽。
+品質檢查：短於 1 秒、或預覽中偵測到手的幀不到 20% 的片段不存，提示重錄（記在 rejects.csv）。
+輸出：data/webcam/<signer>/session<k>/<gloss>_<n>.mp4、<gloss>_<n>_ts.npy、log.csv、order.csv、rejects.csv
 送進 MediaPipe 與存檔的都是未翻轉的原始畫面（與 WLASL 相同）；只有螢幕預覽與參考影片播放做鏡像。
-中斷後重新執行，會從還沒錄的段落接著錄。錄製與 demo 共用 src/aslcv/live.py。
 """
 import argparse
 import csv
@@ -27,8 +30,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 from aslcv.data import DEMO30  # noqa: E402
-from aslcv.live import LiveCapture, Segment, draw_preview, play_reference, save_segment  # noqa: E402
+from aslcv.live import LiveCapture, RecordingCapture, draw_preview, play_reference  # noqa: E402
 
+MIN_SECONDS, MIN_HAND = 1.0, 0.20
 WIN = "webcam_record"
 
 
@@ -98,10 +102,24 @@ def self_check(camera, width, height, window=True):
     return ok
 
 
+def big_word(view, word, lines):
+    """在預覽畫面中央顯示大字的詞與提示。"""
+    h, w = view.shape[:2]
+    size = cv2.getTextSize(word, cv2.FONT_HERSHEY_DUPLEX, 3.0, 6)[0]
+    cv2.putText(view, word, ((w - size[0]) // 2, h // 2), cv2.FONT_HERSHEY_DUPLEX, 3.0, (0, 0, 0), 12)
+    cv2.putText(view, word, ((w - size[0]) // 2, h // 2), cv2.FONT_HERSHEY_DUPLEX, 3.0, (255, 255, 255), 6)
+    for k, t in enumerate(lines):
+        sz = cv2.getTextSize(t, cv2.FONT_HERSHEY_SIMPLEX, 0.9, 2)[0]
+        y = h // 2 + 60 + 40 * k
+        cv2.putText(view, t, ((w - sz[0]) // 2, y), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 5)
+        cv2.putText(view, t, ((w - sz[0]) // 2, y), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 255, 255), 2)
+    return view
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--signer", help="錄製者代號，例如 chuyi")
-    ap.add_argument("--session", help="A 或 B（A 可用於微調，B 只當測試）")
+    ap.add_argument("--session", help="A = 驗證；B / 其他組員 = 最終測試")
     ap.add_argument("--reps", type=int, default=5)
     ap.add_argument("--words", nargs="+", default=DEMO30)
     ap.add_argument("--camera", default="0", help="攝影機編號或影片路徑")
@@ -115,15 +133,21 @@ def main():
         sys.exit(0 if self_check(a.camera, a.width, a.height, window=not a.no_window) else 1)
     if not (a.signer and a.session):
         ap.error("錄製時需要 --signer 與 --session")
+    from aslcv.keypoints import Extractor
 
     out_dir = ROOT / f"data/webcam/{a.signer}/session{a.session}"
     out_dir.mkdir(parents=True, exist_ok=True)
-    log_path = out_dir / "log.csv"
-    new_log = not log_path.exists()
-    log = open(log_path, "a", newline="")
-    logw = csv.writer(log)
-    if new_log:
-        logw.writerow(["file", "gloss", "rep", "frames", "seconds", "fps", "hand_detect", "time", "camera"])
+
+    def open_log(name, header):
+        path = out_dir / name
+        new = not path.exists()
+        f = open(path, "a", newline=""); w = csv.writer(f)
+        if new:
+            w.writerow(header)
+        return f, w
+    log, logw = open_log("log.csv", ["file", "gloss", "rep", "frames", "seconds", "fps", "preview_frames",
+                                     "hand_detect", "time", "camera"])
+    rej, rejw = open_log("rejects.csv", ["gloss", "rep", "frames", "seconds", "hand_detect", "reason", "time", "camera"])
 
     # 每輪 30 詞打亂；種子由 signer + session 決定，順序存檔，中斷後重跑照同一順序
     order_path = out_dir / "order.csv"
@@ -131,61 +155,80 @@ def main():
         queue = [(row["gloss"], int(row["rep"])) for row in csv.DictReader(open(order_path))]
     else:
         rng = np.random.default_rng(zlib.crc32(f"{a.signer}/{a.session}".encode()))
-        queue = [(g, r) for r in range(1, a.reps + 1) for g in rng.permutation(a.words)]
+        queue = [(str(g), r) for r in range(1, a.reps + 1) for g in rng.permutation(a.words)]
         with open(order_path, "w", newline="") as f:
             w = csv.writer(f); w.writerow(["round_pos", "gloss", "rep"])
             w.writerows([(i, g, r) for i, (g, r) in enumerate(queue)])
-    queue = [(g, r) for g, r in queue if not (out_dir / f"{g}_{r}.npz").exists()]  # 可中斷後續錄
-    cam = LiveCapture(a.camera, a.width, a.height)
-    i, seg, last_saved, shown = 0, None, None, None
+    queue = [(g, r) for g, r in queue if not (out_dir / f"{g}_{r}.mp4").exists()]  # 可中斷後續錄
+
+    cam = RecordingCapture(a.camera, a.width, a.height)
+    ex = Extractor()
+    i, recording, last_saved, played, msg = 0, False, None, None, ""
+    rec_hands = []
     while i < len(queue):
         gloss, rep = queue[i]
         ref = ROOT / f"data/reference/{gloss}.mp4"
-        if rep == 1 and shown != gloss and not a.no_reference and ref.exists():  # 只有第 1 輪自動播參考影片
-            play_reference(ref, WIN, gloss.upper())
-            shown = gloss
-        got = cam.read()
+        if played != (gloss, rep) and not recording and not a.no_reference and ref.exists():
+            play_reference(ref, WIN, gloss.upper())  # 每一段開始前都播
+            played = (gloss, rep)
+        got = cam.latest_frame()
         if got is None:
             print("讀不到攝影機畫面"); break
-        frame, hands, score, pose = got
-        if seg is not None:
-            seg.add(frame, hands, score, pose)
-        view = draw_preview(frame, hands, rec=seg is not None, lines=[
-            f"[{i + 1}/{len(queue)}] round {rep}/{a.reps}  {gloss.upper()}  {'REC' if seg is not None else 'ready'}",
+        frame, t = got
+        hands, _, _ = ex.process_frame(frame, t * 1000)  # 只用最新一幀（跳幀）
+        if recording:
+            rec_hands.append(bool((~np.isnan(hands[:, 0, 0])).any()))
+        view = draw_preview(frame, hands, rec=recording, lines=[
+            f"[{i + 1}/{len(queue)}] round {rep}/{a.reps}  {'REC' if recording else ''}",
             "space=start/stop  p=replay reference  r=redo last  n=skip  q=quit"])
+        if not recording:
+            view = big_word(view, gloss.upper(), [msg] if msg else ["press SPACE to start, press again when done"])
         cv2.imshow(WIN, view)
         key = cv2.waitKey(1) & 0xFF
 
         if key == ord(" "):
-            if seg is None:
-                seg = Segment()
+            stem = out_dir / f"{gloss}_{rep}"
+            tmp = stem.with_name(stem.name + ".tmp.mp4")
+            if not recording:
+                cam.start(tmp); recording, rec_hands, msg = True, [], ""
             else:
-                s, seg = seg, None
-                if len(s) < 5:
-                    print("太短，已捨棄"); continue
-                stem = out_dir / f"{gloss}_{rep}"
-                kp = save_segment(stem, s)
-                det = s.hand_detect_rate()
-                logw.writerow([stem.name, gloss, rep, len(s), round(s.seconds(), 2), round(float(kp["fps"]), 1),
-                               round(det, 3), time.strftime("%F %T"), a.camera])
+                stamps = cam.stop(); recording = False
+                n = len(stamps); secs = stamps[-1] - stamps[0] if n > 1 else 0.0
+                det = float(np.mean(rec_hands)) if rec_hands else 0.0
+                reason = ("too short" if secs < MIN_SECONDS else "") or ("hands not detected" if det < MIN_HAND else "")
+                if reason:
+                    tmp.unlink(missing_ok=True)
+                    rejw.writerow([gloss, rep, n, round(secs, 2), round(det, 3), reason, time.strftime("%F %T"), a.camera])
+                    rej.flush()
+                    msg = (f"TOO SHORT ({secs:.1f}s < {MIN_SECONDS:.0f}s) - sign again" if reason == "too short"
+                           else f"HANDS NOT DETECTED ({det:.0%} < {MIN_HAND:.0%}) - sign again")
+                    print(f"不存：{gloss}_{rep}（{reason}），請重錄")
+                    continue
+                tmp.rename(stem.with_suffix(".mp4"))
+                np.save(stem.with_name(stem.name + "_ts.npy"), np.array(stamps))
+                fps = (n - 1) / secs if secs > 0 else 0.0
+                logw.writerow([stem.name, gloss, rep, n, round(secs, 2), round(fps, 1), len(rec_hands), round(det, 3),
+                               time.strftime("%F %T"), a.camera])
                 log.flush()
-                print(f"saved {stem.name}: {len(s)} frames, {s.seconds():.1f}s, hand detected {det:.0%}")
-                last_saved = i
-                i += 1
-        elif key == ord("p") and seg is None and ref.exists():
+                print(f"saved {stem.name}: {n} frames, {secs:.1f}s, {fps:.1f} fps, hand detected {det:.0%}（預覽 {len(rec_hands)} 幀）")
+                last_saved, i, msg = i, i + 1, ""
+        elif key == ord("p") and not recording and ref.exists():
             play_reference(ref, WIN, gloss.upper())
-        elif key == ord("r") and seg is None and last_saved is not None:
+        elif key == ord("r") and not recording and last_saved is not None:
             g, r = queue[last_saved]
-            for ext in (".mp4", ".npz"):
-                (out_dir / f"{g}_{r}{ext}").unlink(missing_ok=True)
+            (out_dir / f"{g}_{r}.mp4").unlink(missing_ok=True)
+            (out_dir / f"{g}_{r}_ts.npy").unlink(missing_ok=True)
             print(f"重錄 {g}_{r}")
-            i, last_saved = last_saved, None
-        elif key == ord("n") and seg is None:
+            i, last_saved, played = last_saved, None, None
+        elif key == ord("n") and not recording:
             i += 1
         elif key == ord("q"):
+            if recording:
+                cam.stop()
+                (out_dir / f"{gloss}_{rep}.tmp.mp4").unlink(missing_ok=True)
             break
 
-    cam.close(); cv2.destroyAllWindows(); log.close()
+    cam.close(); ex.close(); cv2.destroyAllWindows(); log.close(); rej.close()
     print(f"完成；檔案在 {out_dir}")
 
 

@@ -109,3 +109,61 @@ def play_reference(path, window, title, max_w=960):
         if cv2.waitKey(int(1000 / fps)) & 0xFF != 255:
             break
     cap.release()
+
+
+class RecordingCapture:
+    """錄製用：背景執行緒以鏡頭原本的幀率讀取，錄製中每一幀都直接寫進影片（不經過 MediaPipe）；
+    主執行緒只拿最新的一幀跑 MediaPipe 畫預覽（跑不及就跳幀）。關鍵點之後再從存下的影片離線抽。"""
+
+    def __init__(self, camera="0", width=1280, height=720):
+        import threading
+        self.cap = cv2.VideoCapture(int(camera) if str(camera).isdigit() else camera)
+        self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+        self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+        self.nominal_fps = self.cap.get(cv2.CAP_PROP_FPS) or 30.0
+        self.lock, self.latest, self.writer, self.stamps = threading.Lock(), None, None, None
+        self.running = True
+        self.thread = threading.Thread(target=self._loop, daemon=True)
+        self.thread.start()
+
+    def _loop(self):
+        while self.running:
+            ok, f = self.cap.read()
+            if not ok:
+                time.sleep(0.005); continue
+            t = time.monotonic()
+            with self.lock:
+                self.latest = (f, t)
+                if self.writer is not None:
+                    self.writer.write(f); self.stamps.append(t)
+
+    def latest_frame(self, timeout=2.0):
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < timeout:
+            with self.lock:
+                if self.latest is not None:
+                    return self.latest
+            time.sleep(0.01)
+        return None
+
+    def start(self, path):
+        """開始把每一幀寫到 path（.mp4）；影片標頭用鏡頭回報的幀率，實際時間戳另外回傳。"""
+        f, _ = self.latest_frame()
+        h, w = f.shape[:2]
+        with self.lock:
+            self.writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), self.nominal_fps, (w, h))
+            self.stamps = []
+
+    def stop(self):
+        """停止錄製，回傳每一幀的時間戳（秒）。"""
+        with self.lock:
+            w, st, self.writer, self.stamps = self.writer, self.stamps, None, None
+        if w is not None:
+            w.release()
+        return st or []
+
+    def close(self):
+        self.running = False
+        self.thread.join(timeout=1)
+        self.stop()
+        self.cap.release()
