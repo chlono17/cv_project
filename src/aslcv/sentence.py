@@ -47,8 +47,28 @@ def forms(word):
     return f | IRREGULAR.get(w, set())
 
 
+# 縮寫先展開再檢查（2026-09-27 bug 修正：原本 don't 被拆成 don，算成多出來的詞；規則本身沒變，don't 就是 do not）
+CONTRACTIONS = {"won't": "will not", "can't": "can not", "cannot": "can not", "shan't": "shall not", "ain't": "is not",
+                "let's": "let us"}
+PRONOUN_S = {"it", "he", "she", "that", "there", "what", "who", "where", "when", "why", "how", "here"}  # X's = X is
+
+
+def expand(sentence):
+    s = sentence.lower().replace("’", "'")
+    for k, v in CONTRACTIONS.items():
+        s = re.sub(rf"\b{k}\b", v, s)
+    s = re.sub(r"\b([a-z]+)n't\b", r"\1 not", s)  # don't、doesn't、isn't、wouldn't …
+    s = re.sub(r"\b([a-z]+)'m\b", r"\1 am", s)
+    s = re.sub(r"\b([a-z]+)'re\b", r"\1 are", s)
+    s = re.sub(r"\b([a-z]+)'ll\b", r"\1 will", s)
+    s = re.sub(r"\b([a-z]+)'ve\b", r"\1 have", s)
+    s = re.sub(r"\b([a-z]+)'d\b", r"\1 would", s)
+    s = re.sub(r"\b(" + "|".join(PRONOUN_S) + r")'s\b", r"\1 is", s)  # 其餘的 's 是所有格（mother's），保留
+    return s
+
+
 def tokens(sentence):
-    return re.findall(r"[a-z]+(?:'[a-z]+)?|n't", sentence.lower().replace("’", "'"))
+    return re.findall(r"[a-z]+(?:'[a-z]+)?", expand(sentence))
 
 
 def is_question(sentence):

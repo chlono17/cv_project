@@ -774,3 +774,22 @@ temperature = 0，每句輸出固定，各跑 1 次。第一次就通過 4/5、�
   - OLLAMA_HOST：shell 環境與 ~/.bashrc、~/.profile、/etc/environment 都沒設 → 預設 127.0.0.1:11434
   - `ss -ltn`：目前沒有程式在 11434 監聽（啟動時依預設只聽 127.0.0.1）
   - 伺服器模式（--llm-url、3 秒沒回應退回筆電模型）還沒實作；只有依規則選到伺服器時才做，Ollama 維持只聽 127.0.0.1
+
+### §7.1 檢查程式 bug 修正（2026-09-27，在跑任何 dev 集比較之前；之後所有模型都用這一版）
+
+- bug：縮寫沒展開，`don't` 被拆成 `don`，算成多出來的詞（例：No, I don't want candy. 被擋）。§7.1 允許補助動詞，don't 就是 do not
+- 修正：`src/aslcv/sentence.py` 的 `expand()` 在拆字前先展開縮寫（n't → not、can't / cannot → can not、won't → will not、
+  'm / 're / 'll / 've / 'd、it's / he's / what's 等 → is；其餘的 's 視為所有格保留，例如 mother's）
+- **規則本身沒變**：允許補的詞、不可換詞、沒疑問詞不可問句都跟原本一樣；單元測試 `tests/test_sentence.py`
+  （`python tests/test_sentence.py`）同時檢查縮寫會通過，以及原本該擋的句子仍然會擋
+- 之前記錄的 LLM 輸出都沒有縮寫，已報告的通過／重試數字不受影響
+
+### 伺服器 Ollama 升級 0.13.5 → 0.34.4（2026-09-27，使用者同意）
+
+- 只動使用者帳號底下的 `~/local`，沒用 root，不影響其他使用者
+- 來源：Ollama 官方 GitHub release v0.34.4 的 `ollama-linux-amd64.tar.zst`；sha256 `c238986e61d40c0cc5f4a9b9e40b9eea104350b77efa34741fc134e105cb9533`，
+  與官方 `sha256sum.txt` 及 GitHub 標示的 digest 一致
+- 舊版完整保留在 `~/local/ollama-0.13.5/`（bin + lib，可單獨執行），`~/local/bin/ollama-0.13.5` 指向它。
+  換回：把 `~/local/ollama-0.13.5/bin/ollama`、`lib/ollama` 複製回 `~/local/bin/`、`~/local/lib/`
+- OLLAMA_HOST 仍未設定；啟動後 `ss -ltn` 只有 `127.0.0.1:11434`。要用時才 `ollama serve`，跑完就關
+- 空間：/home 剩 9.0 TB；下載 qwen3.5:4b、qwen3.8:27b 前 ~/.ollama 為 22 GB
