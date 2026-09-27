@@ -409,6 +409,9 @@ WLASL 授權為 C-UDA，僅限學術用途，請勿分享到專案成員以外�
 2. 門檻：30 詞 webcam top-1 **≥ 60%**。沒過 → 先看偵測失敗率（log.csv 的 hand_detect、各段偵測率）→ 再用 session A 微調、另錄 session B 測試
 3. PIZZA、GO：webcam 5 次裡「前三名命中」**不到 3 次**，就把 demo 句子裡的這個詞換掉（換詞需在報告註明是依辨識結果）
 4. 這些規則在看到 session A 結果之前寫定；評估時照規則判斷，不事後調整
+5. 補充（2026-09-27，仍在評估前）：**主要結果用伺服器 mediapipe 1.0.1 從原始錄影 .mp4 重抽的關鍵點**，規則 1~3 只套用在主要結果；
+   筆電錄製時即時抽的關鍵點另外比一次（`webcam_eval.py --source both`，並列出兩者第一名一致率）
+6. 錄製順序：5 輪，每輪 30 詞打亂（種子由 signer + session 決定，存成 order.csv）；參考影片只在第 1 輪自動播，之後按 p 才播
 
 ## PIZZA、GO 失敗影片調查（2026-09-27，`outputs/error_analysis/pizza_go_videos.csv`、`outputs/figures/contact_{pizza,go}.jpg`）
 

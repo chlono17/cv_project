@@ -5,7 +5,9 @@
 session 名稱：A = 可拿來微調的第一輪；B 與其他人的資料只當測試（README §3.3）。
 
   python scripts/webcam_record.py --self-check      # 安裝後檢查（攝影機、MediaPipe、視窗、模型）
-按鍵：空白 = 開始/結束錄製　p = 重播參考影片　r = 重錄上一段　n = 跳過這個詞　q = 離開（已錄的都會保留）
+順序：5 輪（--reps），每輪把 30 詞打亂一次；順序依 signer + session 固定並存成 order.csv，中斷後照同一順序接著錄。
+參考影片只在第 1 輪自動播放；第 2 輪起按 p 才播。
+按鍵：空白 = 開始/結束錄製　p = 播放參考影片　r = 重錄上一段　n = 跳過這個詞　q = 離開（已錄的都會保留）
 參考影片：data/reference/<gloss>.mp4（scripts/make_reference.py 產生）；沒有就略過播放。
 輸出：data/webcam/<signer>/session<k>/<gloss>_<n>.npz（格式與 data/keypoints 相同）、.mp4（原始畫面）、log.csv
 送進 MediaPipe 與存檔的都是未翻轉的原始畫面（與 WLASL 相同）；只有螢幕預覽與參考影片播放做鏡像。
@@ -15,9 +17,11 @@ import argparse
 import csv
 import sys
 import time
+import zlib
 from pathlib import Path
 
 import cv2
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -43,7 +47,9 @@ def self_check(camera, width, height, window=True):
 
     import numpy as np
     import torch
-    item("套件", lambda: f"opencv {cv2.__version__}、torch {torch.__version__}、mps={torch.backends.mps.is_available()}")
+    import mediapipe
+    item("套件", lambda: f"mediapipe {mediapipe.__version__}、opencv {cv2.__version__}、torch {torch.__version__}、"
+                       f"mps={torch.backends.mps.is_available()}")
     for f in ["models/mediapipe/hand_landmarker.task", "models/mediapipe/pose_landmarker_full.task",
               "models/final/gru_demo30_a2d.pt"]:
         item(f"檔案 {f}", lambda f=f: (ROOT / f).stat() and None)
@@ -119,14 +125,23 @@ def main():
     if new_log:
         logw.writerow(["file", "gloss", "rep", "frames", "seconds", "fps", "hand_detect", "time"])
 
-    queue = [(g, r) for g in a.words for r in range(1, a.reps + 1)]
+    # 每輪 30 詞打亂；種子由 signer + session 決定，順序存檔，中斷後重跑照同一順序
+    order_path = out_dir / "order.csv"
+    if order_path.exists():
+        queue = [(row["gloss"], int(row["rep"])) for row in csv.DictReader(open(order_path))]
+    else:
+        rng = np.random.default_rng(zlib.crc32(f"{a.signer}/{a.session}".encode()))
+        queue = [(g, r) for r in range(1, a.reps + 1) for g in rng.permutation(a.words)]
+        with open(order_path, "w", newline="") as f:
+            w = csv.writer(f); w.writerow(["round_pos", "gloss", "rep"])
+            w.writerows([(i, g, r) for i, (g, r) in enumerate(queue)])
     queue = [(g, r) for g, r in queue if not (out_dir / f"{g}_{r}.npz").exists()]  # 可中斷後續錄
     cam = LiveCapture(a.camera, a.width, a.height)
     i, seg, last_saved, shown = 0, None, None, None
     while i < len(queue):
         gloss, rep = queue[i]
         ref = ROOT / f"data/reference/{gloss}.mp4"
-        if shown != gloss and not a.no_reference and ref.exists():  # 換到新詞時先播參考影片
+        if rep == 1 and shown != gloss and not a.no_reference and ref.exists():  # 只有第 1 輪自動播參考影片
             play_reference(ref, WIN, gloss.upper())
             shown = gloss
         got = cam.read()
@@ -136,7 +151,7 @@ def main():
         if seg is not None:
             seg.add(frame, hands, score, pose)
         view = draw_preview(frame, hands, rec=seg is not None, lines=[
-            f"[{i + 1}/{len(queue)}] {gloss.upper()}  #{rep}  {'REC' if seg is not None else 'ready'}",
+            f"[{i + 1}/{len(queue)}] round {rep}/{a.reps}  {gloss.upper()}  {'REC' if seg is not None else 'ready'}",
             "space=start/stop  p=replay reference  r=redo last  n=skip  q=quit"])
         cv2.imshow(WIN, view)
         key = cv2.waitKey(1) & 0xFF

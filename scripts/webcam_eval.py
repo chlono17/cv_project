@@ -4,6 +4,10 @@
   python scripts/webcam_eval.py --signer chuyi --session A
 每段片段做與訓練相同的 preprocess，同時用 GRU、Transformer 與兩者機率平均預測，與檔名的詞比對。
 評估在伺服器上做即可：筆電錄完用 sync_webcam_to_server.sh 同步回來，不必把 Transformer 同步到筆電。
+關鍵點來源（--source）：
+  reextract（主要結果）：伺服器用 mediapipe 1.0.1 從錄下的原始影片 .mp4 重抽，快取在 data/webcam_reextract/
+  live（對照）：筆電錄製時即時抽的 .npz
+決策規則只套用在主要結果；另外列出兩種來源的第一名一致率。
 輸出 outputs/webcam/eval_<signer>_<session>.csv（逐段）並印出 top-1 / top-3、逐詞準確率、常見混淆。
 """
 import argparse
@@ -55,21 +59,40 @@ def decide(df):
               if len(x) else f"3. {w.upper()}：沒有錄到")
 
 
+def reextract(npz_path):
+    """從同名 .mp4 重抽關鍵點（伺服器的 mediapipe），快取到 data/webcam_reextract/。"""
+    rel = npz_path.relative_to(ROOT / "data/webcam")
+    out = ROOT / "data/webcam_reextract" / rel
+    if not out.exists():
+        from aslcv.keypoints import Extractor
+        global _EX
+        if "_EX" not in globals():
+            _EX = Extractor()
+        kp = _EX.process_video(npz_path.with_suffix(".mp4"))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(out, **kp)
+    return dict(np.load(out))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--signer", default="*")
     ap.add_argument("--session", default="*")
+    ap.add_argument("--source", default="both", choices=["reextract", "live", "both"])
     a = ap.parse_args()
+    import mediapipe
+    print(f"伺服器 mediapipe {mediapipe.__version__}（重抽用）")
     loaded = {k: load_model(ROOT / v) for k, v in MODELS.items() if (ROOT / v).exists()}
     glosses = next(iter(loaded.values()))[4]
     assert all(m[4] == glosses for m in loaded.values()), "各模型詞表需一致"
     files = sorted((ROOT / "data/webcam").glob(f"{a.signer}/session{a.session}/*.npz"))
     if not files:
         print("找不到錄製檔：data/webcam/<signer>/session<k>/*.npz"); return
+    sources = ["reextract", "live"] if a.source == "both" else [a.source]
     rows = []
-    for f in files:
+    for f, src in [(f, src) for f in files for src in sources]:
         gloss = f.stem.rsplit("_", 1)[0]
-        kp = dict(np.load(f))
+        kp = reextract(f) if src == "reextract" else dict(np.load(f))
         probs = {}
         for name, (net, cfg, mu, sd, _) in loaded.items():
             x = preprocess(kp, cfg)
@@ -81,20 +104,26 @@ def main():
             order = np.argsort(-p)
             names = np.array(glosses)[order]
             rank = int(np.flatnonzero(names == gloss)[0]) + 1 if gloss in glosses else -1
-            rows.append(dict(model=name, signer=f.parent.parent.name, session=f.parent.name, file=f.name, gloss=gloss,
+            rows.append(dict(source=src, model=name, signer=f.parent.parent.name, session=f.parent.name, file=f.name, gloss=gloss,
                              pred=names[0], rank=rank, top3="|".join(names[:3]),
                              top3_p="|".join(f"{v:.2f}" for v in p[order[:3]])))
     df = pd.DataFrame(rows)
     out = ROOT / "outputs/webcam"; out.mkdir(parents=True, exist_ok=True)
     df.to_csv(out / f"eval_{a.signer.replace('*', 'all')}_{a.session.replace('*', 'all')}.csv", index=False)
-    summ = df.groupby(["signer", "session", "model"], sort=False).agg(
+    main_src = "reextract" if "reextract" in sources else sources[0]
+    if len(sources) == 2:
+        w = df.pivot_table(index=["model", "file"], columns="source", values="pred", aggfunc="first")
+        print("== 兩種關鍵點來源的第一名一致率："
+              + "、".join(f"{m} {(g.reextract == g.live).mean():.0%}" for m, g in w.groupby(level=0)))
+    summ = df.groupby(["source", "signer", "session", "model"], sort=False).agg(
         n=("file", "size"), top1=("rank", lambda r: (r == 1).mean()), top3=("rank", lambda r: r.between(1, 3).mean()))
-    print("== 整體"); print((summ.assign(top1=summ.top1 * 100, top3=summ.top3 * 100)).round(1).to_string())
+    print(f"== 整體（主要結果 = {main_src}）"); print((summ.assign(top1=summ.top1 * 100, top3=summ.top3 * 100)).round(1).to_string())
+    df_all, df = df, df[df.source == main_src]
     core = ["want", "pizza", "what", "need", "doctor", "mother", "like", "who", "go", "school"]
     per = df[df.gloss.isin(core)].pivot_table(index="gloss", columns="model", values="rank",
                                               aggfunc=lambda r: f"{(r == 1).mean():.0%}/{r.between(1, 3).mean():.0%}")
     print("\n== 10 個核心詞（top-1 / top-3）"); print(per.reindex(core).to_string())
-    decide(df)
+    decide(df)  # 決策規則只用主要結果
     for name, d in df.groupby("model", sort=False):
         wrong = d[d["rank"] != 1]
         if len(wrong):
