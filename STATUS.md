@@ -637,8 +637,8 @@ WLASL 授權為 C-UDA，僅限學術用途，請勿分享到專案成員以外�
 - 結果（最終模型，機率平均）：session A 第一名 1/5、前三名 4/5；session B 第一名 1/5、前三名 1/5；兩次的第一名多是 DEAF
 - 比法：A、B 的錄影到參考影片的關鍵點距離相近（平均 10.1 vs 10.8；各有一段偏離：A3、B1），且都遠小於 WLASL NEED 影片彼此的距離（中位數 19.9）
   → 兩次都有照著參考影片比，差別不在比法
-- 差別在**速度**：B 每段平均 1.81 秒，A 2.49 秒（短 27%，B4 只有 1.40 秒）；手部偵測率 B 反而較高（0.86 vs 0.72）
-  → 推測：比得更快時，NEED 從前三名掉出，換成 DOG / LATER；NEED↔DEAF 的混淆在 A 就已存在（A 的第一名也多是 DEAF）
+- ~~差別在速度：B 每段平均 1.81 秒，A 2.49 秒（短 27%）~~ → **已由下方「NEED 分析改寫」取代**：27% 是整段片長（含前後停頓），
+  改用手出現的時間後差距小很多，速度最多是次要因素
 - 模型本身的弱點：NEED 是 30 詞中訓練影片最少的（6 支），資料集 CV 的第一名也只有 67%
 - 參考影片 37884：依關鍵點距離是 NEED 6 支中**最不離群**的一支（6/6，z −1.35）；是否為多數比法由使用者看 need_grid.mp4 確認
 
@@ -648,3 +648,68 @@ WLASL 授權為 C-UDA，僅限學術用途，請勿分享到專案成員以外�
 - session A：top-1 78.0%，[70.7%, 83.9%]；top-3 96.7%，[92.4%, 98.6%]
 - session A（78.0%）與資料集 signer 5 折（80.5%）都落在 session B 的區間內 → **webcam 與資料集、兩次 session 之間沒有明顯落差**
 - 限制：區間假設 150 段彼此獨立；實際上是同一個人、同一組詞重複錄，段落之間相關，真正的不確定性比這個區間更大
+
+## 凍結後的變更：demo 句子 NEED DOCTOR → WANT COMPUTER（2026-09-27 21:28:26 CST）
+
+- **這次選擇用到了 session B（最終測試）的逐詞結果**，所以 demo 只是展示，**不能當辨識率的證據**；辨識率以 session B 的 76.7% / 94.0% 為準（不受影響）
+- 原因：NEED 在 session B 前三名只中 1/5（4 次認成 DEAF），低於 PIZZA/GO 用的保留門檻（< 3/5）；
+  DOCTOR 在 session A 第一名 3/5，不符合 df554ca 登記的替換條件（A、B 第一名都 ≥ 4/5），所以整句換掉
+- 候選清單：WANT COMPUTER、WANT DRINK、HELP MAN、WANT CANDY、LIKE BASKETBALL、EAT CANDY、LIKE FAMILY、PLAY BASKETBALL（見上方表格）
+- 選擇理由：WANT COMPUTER 是**唯一 3 個 LLM 都補了主詞與冠詞**的候選（I want a computer.），保留原句「補主詞＋冠詞」的角色
+- 報告的核心詞統計**維持原本登記的 10 個詞**（want、pizza、what、need、doctor、mother、like、who、go、school），COMPUTER 不換進去；
+  `src/aslcv/data.py` 的 DEMO_CORE 不變
+- README.md 的 demo 句子已更新並註明原本是 NEED DOCTOR；提案文件（不在 repo 內）需另外同步
+
+### demo LLM（部署設定：qwen2.5:7b、temperature 0、`scripts/bench_llm.py`；伺服器 GPU 上的時間，僅供參考）
+
+temperature = 0，每句輸出固定，各跑 1 次。第一次就通過 4/5、重試後通過 1/5、退回顯示詞序列 0/5：
+
+| 詞序列 | 實際輸出 | 備註 |
+|---|---|---|
+| WANT PIZZA | I want pizza | |
+| WHAT WANT | What want? | 通過 §7.1 規則，但**文法不通**（應為 What do you want?）→ 人工評分「意思對不對」應記錯 |
+| WANT COMPUTER | Do you want the computer? ✗ → You want the computer. | 第一次是問句被擋，重試通過 |
+| MOTHER LIKE PIZZA | My mother likes pizza | |
+| WHO GO SCHOOL | Who goes to school? | |
+
+- 延遲（伺服器）：第一次呼叫（含載入模型）2.55 秒；暖機後每句 0.51~1.16 秒（含重試）；MacBook Air 需另外量
+- LLM 規則不改
+
+### NEED 分析改寫（只分析、不修改；`scripts/need_analysis.py` → `outputs/error_analysis/need_*.csv`，全部用伺服器 1.0.1 關鍵點）
+
+- 速度：27% 是整段片長（含前後停頓）。改用**手出現的時間**（B 相對 A，每詞 5 次中位數）：
+  - log 的 seconds × hand_detect：NEED −20%、MOTHER −28%、WANT −16%；30 詞中位數 −9%
+  - 伺服器關鍵點（偵測到手的幀數 ÷ fps）：NEED −15%、MOTHER −28%、WANT −6%；30 詞中位數 −7%
+  - （使用者用筆電關鍵點算的是 NEED −15%、MOTHER −16%、WANT −15%、30 詞 −10%；取法不同，方向一致）
+  - MOTHER、WANT 在 B 縮短得跟 NEED 一樣多甚至更多，仍是 5/5 → **速度最多是次要因素**
+- 高度（肩寬正規化，0 = 肩線，負 = 較高；偵測到較多的那隻手，有偵測到的幀的中位數）：
+
+| | 手腕 | 食指尖 |
+|---|---|---|
+| NEED 參考 37884 | +0.27 | +0.01 |
+| 錄製者 NEED（A / B） | +0.06 / +0.09 | **−0.40 / −0.37** |
+| WLASL NEED 全部 6 支 | 中位數 +0.23（+0.13 ~ +0.53） | 中位數 +0.22（−0.17 ~ +0.79） |
+| 錄製者 DEAF（A / B） | +0.06 / +0.09 | −0.41 / −0.41 |
+| DEAF 參考 14885 | −0.02 | −0.55 |
+| WLASL DEAF 全部 11 支 | 中位數 +0.04（−0.07 ~ +0.24） | 中位數 −0.44（−0.60 ~ −0.34） |
+
+  - 伺服器關鍵點與使用者的數字（筆電 1.0.0；參考影片用 MediaPipe 0.10.14 Holistic）一致到 ±0.06 以內
+  - **錄製者 NEED 的食指尖（−0.40 / −0.37）比 WLASL 所有 NEED 影片都高（最高 −0.17），落在 WLASL DEAF 的範圍（−0.60 ~ −0.34）**
+- 依特徵群拆開的距離（錄製者 NEED 到 NEED 類 / DEAF 類；deaf − need < 0 = 較像 DEAF）：
+  位置 −0.77 / −0.52、**手形（hand_local）−2.01 / −2.54**、角度 −0.61 / −0.85（A / B）
+  → 三群都偏向 DEAF，**手形偏最多**，其次是位置（含高度）
+- 錄製條件：session B 的筆電角度與 A 不同（背景不同，同一支 1 號鏡頭）；B 的 150 段在約 15 分鐘內錄完（19:57~20:12）
+
+### 最終測試的信賴區間（session B，機率平均；`scripts/bootstrap_ci.py` → `outputs/webcam/ci_session_B.csv`）
+
+| | 點估計 | 以詞為單位的 bootstrap（30 詞有放回抽 10,000 次） | Wilson（150 段視為獨立） |
+|---|---|---|---|
+| top-1 | 76.7% | [64.0%, 88.0%] | [69.3%, 82.7%] |
+| top-3 | 94.0% | [86.7%, 99.3%] | [89.0%, 96.8%] |
+
+- session A（78.0%）與資料集 signer 5 折（80.5%）都在兩種區間內 → 沒有明顯落差
+- **兩種區間都不涵蓋其他比劃者**：只反映「這一位錄製者、這 30 個詞」的抽樣誤差
+
+### 組員錄製說明（2026-09-27 21:28:26 CST）
+
+- 新增 `docs/recording_guide.md`，加入一句：「**手的高度也要跟參考影片一樣**（所有詞都適用）」，加入時間 2026-09-27 21:28:26 CST
