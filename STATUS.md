@@ -544,3 +544,24 @@ WLASL 授權為 C-UDA，僅限學術用途，請勿分享到專案成員以外�
 - 下一步：`data/reference/what_grid.mp4`（12 支 WHAT，只標編號）供使用者依比法判斷參考影片是否為少數比法；決定前不改 demo 句子
 - 筆電 1.0.0 vs 伺服器 1.0.1（同一批 .mp4）：幀數 100% 相同；手部偵測率都是 0.713；兩邊都偵測到的點平均座標差 0.0015（畫面比例）；
   第一名一致率 GRU 97%、Transformer 93%、機率平均 96%
+
+### WHAT 參考影片更換（最後一次用 session A 做的調整）
+
+- 使用者看完 `what_grid.mp4`（依比法，未看辨識結果）：12 支裡 7 支是兩手張開、掌心朝上在胸前往兩側攤開
+  （62964、62965、62968、62970、62975、62987、69531）；4 支是一手食指劃過另一手掌心（62966、62979、62988、66769）；
+  62967 看不清楚、偏向食指那種 → 原參考 62966 是少數比法
+- 參考影片換成 **69531**：屬多數的攤手比法、正面清楚，與 SCHOOL、LIKE、TIME 的參考影片同一系列坐姿正面拍攝，最接近筆電錄影（`docs/reference_choices.csv`）
+- session A 裡照舊參考影片錄的 what_1～5（.mp4、_ts.npy、伺服器重抽與筆電離線抽的 .npz，共 20 個檔）移到
+  `data/webcam_invalid/chuyi_sessionA_what_oldref/`，保留紀錄、不算進 session A；log.csv 裡 WHAT 的舊紀錄保留，以新錄的為準
+- 部署模型依「排除參考影片」的規則重訓（排除清單改為含 69531、不含 62966；各 310 支）：
+  GRU sha256 `29da7170…`、Transformer `328dba68…`
+  - 注意：session A 其他 29 詞的評估是用重訓前的模型（`2a3bb741…`、`69e48b97…`）；重新評估只做 WHAT
+
+## 凍結點（2026-09-27 19:40:55 CST）
+
+以下自此固定，**session B 與其他組員的資料不再拿來做任何修改**（只做最終評估）：
+- 參考影片：`data/reference/reference.csv`（30 支；人工選擇見 `docs/reference_choices.csv`，含 PIZZA、SCHOOL、HELP、LIKE、TIME、WHAT）
+- 部署模型：`models/final/gru_demo30_a2d.pt`（`29da7170…`）、`models/final/transformer_demo30_a2d.pt`（`328dba68…`），預設用兩者機率平均
+- 決策規則：「Webcam 評估的決策規則」一節（commit 5cc01fd 起，後續只補充主要結果來源與版本說明）
+- 特徵 a2d、前處理、LLM 造句規則（src/aslcv/sentence.py）、demo 流程
+- 唯一尚待完成的 session A 項目：照新參考影片重錄 WHAT 5 次，只重新評估 WHAT，並檢查 WHAT 與 WANT 是否互相認錯
