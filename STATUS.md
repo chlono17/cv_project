@@ -517,3 +517,20 @@ WLASL 授權為 C-UDA，僅限學術用途，請勿分享到專案成員以外�
 - 錄製時不再存關鍵點；伺服器從 .mp4 重抽（主要結果），筆電版錄完後用 `scripts/extract_webcam_local.py` 離線抽
 - log.csv 欄位：file, gloss, rep, frames, seconds, fps（實際）, preview_frames, hand_detect, time, camera
 - demo（scripts/demo.py）仍用即時抽的關鍵點，不受影響
+
+## Webcam session A 評估（2026-09-27，驗證用；依事先 commit 的決策規則）
+
+- 資料：chuyi、1 號鏡頭、150 段（5 輪 × 30 詞）、實錄 30 fps、每段中位數 2.7 秒、預覽偵測率中位數 0.66、被拒 0 段
+- 主要結果（伺服器 mediapipe 1.0.1 從 .mp4 重抽）：
+
+| 模型 | top-1 | top-3 |
+|---|---|---|
+| GRU | 72.7% | 88.0% |
+| Transformer | 70.0% | 88.7% |
+| **機率平均** | **74.7%** | **93.3%** |
+
+- 對照（筆電 mediapipe 1.0.0 離線抽）：GRU 73.3%、Transformer 71.3%、機率平均 78.0%；與主要結果第一名一致率 93~97%
+- 決策規則：1) 沒有單一模型高 5 點以上 → **維持機率平均**；2) 74.7% ≥ 60% → **通過門檻**；3) PIZZA 前三名 4/5、GO 5/5 → **都保留**
+- 規則沒有涵蓋、需要決定的問題：**WHAT 5/5 都被認成 BASKETBALL**（機率 0.73~0.81，三種模型都一樣）；NEED 4/5 被認成 DEAF（NEED 在前三名 5/5）
+- 與資料集 CV（30 詞機率平均 80.5%）相比低 5.8 點；注意 session A 已用於決策，之後 session B 才是最終測試
+- 逐段結果：`outputs/webcam/eval_chuyi_A.csv`
