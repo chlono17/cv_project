@@ -1,0 +1,336 @@
+# cv_project 現況
+
+基於關鍵點的 ASL 孤立詞辨識與 LLM 組句（電腦視覺期末專題）
+更新時間：2026-09-27 13:35　最新 commit：`093f086`（僅本機 git，沒有遠端）
+講解文件（給組員）：https://claude.ai/artifact/CZzV5sLUv8wtgKYPGiEjeN（需先從 Share 分享）
+
+## 一句話現況
+
+Transformer 比劃者獨立預訓練進行中（約 14:30 完成，接著微調與巢狀選模）；RF/SVM（a2d 特徵）已完成；錄製工具、部署模型、webcam 評估與延遲腳本已就緒，等筆電上錄製。GRU 正式成績（固定 a2d）：30 詞 75.8 ± 0.3%、100 詞 66.5 ± 0.5%。
+
+## 程式架構
+
+```
+cv_project/
+├── src/aslcv/                  （keypoints.py 的 Extractor 與 preprocess.py 訓練、demo 共用）
+│   ├── keypoints.py            ✅ 抽取核心（見上）
+│   ├── preprocess.py           ✅ 裁休息幀、長寬比校正、肩中心/肩寬正規化、補值、依時間重取樣（L=32）
+│   │                              🆕 Pose 點組合（upper9 / arms6）、手形特徵（hand_local）
+│   ├── augment.py              🆕 ✅ 資料增強：左右鏡像、旋轉/縮放/錯切、時間裁切與抽幀、雜訊、模擬漏抓
+│   ├── data.py                 ✅ 載入資料集、DEMO30 詞表（20 個干擾詞為暫定）、signer 分組 k-fold、官方切分
+│   │                              🆕 load_augmented：每支影片預先產生 k 個增強版本
+│   └── models.py               ✅ RF、SVM、雙向 GRU，統一 fit/scores 介面；🆕 GRU 可吃增強版本
+├── scripts/
+│   ├── extract_keypoints.py    ✅ 平行抽取影片關鍵點，可中斷後續跑
+│   ├── detection_report.py     ✅ 各影片、各詞的偵測率報告
+│   ├── baseline_cv.py          ✅ 基線實驗網格，結果逐列寫入，可續跑
+│   ├── improve_cv.py           ✅ 改進實驗，每個設定一個 csv，可平行、可續跑；含預訓練微調設定
+│   ├── pretrain.py             🆕 ✅ 在 WLASL100 以外的詞上預訓練；--strict = 每折排除測試比劃者
+│   ├── run_pretrain_pipeline.sh  🆕 ✅ 等抽取完 → 預訓練 → 微調 → 彙整
+│   ├── run_strict_pipeline.sh    🆕 ✅ 比劃者獨立版的預訓練 → 微調 → 彙整
+│   ├── run_tune_pipeline.sh      🆕 ✅ 預訓練調參（GRU 大小 × 訓練長度）→ 微調 → 逐詞分析
+│   ├── analyze_preds.py        🆕 ✅ 逐詞準確率、最常被搞混的詞對
+│   └── webcam_record.py        🆕 🚧 筆電 webcam 錄製工具（已寫好，尚未在筆電上測試）
+├── models/mediapipe/           ✅ 固定版本的 .task 模型檔（筆電必須用同一份）
+├── models/pretrain/            🆕 預訓練權重（不進 git）：一般版 1 個；strict/ 與 strict_<設定>/ 各 10 個
+├── data/                       （不進 git）
+│   ├── keypoints/              581 MB，11,880 個 .npz（WLASL100 的 1,007 支 + 預訓練用的 10,873 支）
+│   ├── samples/                範例影片（10 個 demo 核心詞各 1 支）
+│   │   ├── original/           原始影片
+│   │   ├── overlay/            疊上 MediaPipe 關鍵點（橘黃 = Left slot、藍 = Right slot、灰 = 上半身）
+│   │   └── samples.csv         每支的詞、signer、解析度、偵測率
+│   ├── meta/
+│   │   ├── WLASL_v0.3.json     官方標註
+│   │   ├── wlasl100.csv        2,038 列：video_id、詞、label、切分、signer_id、in_hf
+│   │   ├── wlasl2000_hf.csv    已下載的 11,880 支（含 in_wlasl100 欄）
+│   │   ├── wlasl*_videos*.txt  抽取用影片清單
+│   │   ├── missing.txt         🆕 缺失影片 ID（WLASL2000，9,203 支），上傳 Google Form 用
+│   │   └── missing_wlasl100.txt  🆕 只有 WLASL100 的缺失（1,031 支）
+│   └── raw/hf_wlasl/           5.1 GB 原始影片（未打包，取得方式見下）
+├── outputs/                    偵測率報告、baseline_*.csv；improve/<設定>.csv、improve/logs/
+│                                  improve/preds/（逐支影片預測）、improve/analysis/（逐詞分析）、improve/archive/
+├── requirements.txt            鎖定版本（伺服器）
+├── requirements-laptop.txt     🆕 筆電用（有視窗的 OpenCV、一般版 torch）
+└── STATUS.md                   本檔
+```
+
+### `.npz` 格式（每支影片一個）
+
+| 欄位 | 形狀 | 說明 |
+|---|---|---|
+| `hands` | (T, 2, 21, 3) | slot 0 = MediaPipe 標為 Left 的手，slot 1 = Right；x、y 為影像正規化座標；沒偵測到為 NaN |
+| `hand_score` | (T, 2) | handedness 信心，沒偵測到為 0 |
+| `pose` | (T, 33, 4) | x、y、z、visibility；沒偵測到為 NaN |
+| `fps` | 純量 | 影片幀率 |
+| `size` | (2,) | 寬、高 |
+
+讀取：`z = np.load("data/keypoints/<video_id>.npz")`；label、切分、signer 請用 `video_id` 對照 `data/meta/wlasl100.csv`。
+
+## 執行環境
+
+- 主機：cguhpc2（AMD EPYC 48 核、188 GB RAM、RTX 4000 Ada 20GB；另有一張 T400 被系統程式佔用，請設 `CUDA_VISIBLE_DEVICES=0`）
+- conda 環境 `aslcv`：Python 3.11、mediapipe 1.0.1、torch 2.14 (cu126)，其他套件見 `requirements.txt`
+- 筆電（Mac Apple Silicon）請裝相同版本的 mediapipe 1.0.1；torch 裝一般版即可
+
+## Pilot 數字（2026-09-24）
+
+- 1,007 支影片、65,342 幀；抽取 16 worker 約 4 分鐘
+- 至少偵測到一隻手：66%（各影片平均）；兩隻手都偵測到：27%；Pose：99.7%
+- 漏抓集中在影片頭尾的休息幀：依時間十等分為 0.26 → 0.46 → 0.77 → 0.93 → 0.97 → 0.97 → 0.89 → 0.68 → 0.43 → 0.26
+- 官方 JSON 對這 1,007 支都是 `frame_start=1, frame_end=-1`，需自行依手的出現區段裁掉休息幀
+- 比劃者 64 人，前 5 人佔 43%（signer 11 一人 163 支），GroupKFold 各折會不平均
+- 最難偵測的詞：city、purple、pink、brown、eat、need（詳見 `outputs/detection_per_gloss.csv`）
+
+## 基線結果（signer 分組 5-fold，top-1 / top-3 %）
+
+| 詞彙 | 特徵 | 正規化 | GRU | RF | SVM |
+|---|---|---|---|---|---|
+| 全 100 詞 | Hands | 開 | **56.9** / 73.0 | 39.8 / 61.3 | 31.0 / 48.5 |
+| 全 100 詞 | Hands+Pose | 開 | 47.8 / 66.8 | 39.6 / 61.0 | 29.3 / 45.4 |
+| 30 詞 | Hands | 開 | **69.7** / 83.6 | 51.8 / 71.8 | 43.6 / 64.5 |
+| 30 詞 | Hands+Pose | 開 | 58.0 / 77.7 | 53.3 / 73.3 | 41.2 / 63.3 |
+
+- 正規化關掉時每個組合都變差：RF 掉 16~18 點、SVM 掉 10~13 點、GRU 掉 1~9 點；各折標準差約 4~10 點
+- 加 Pose 反而讓 GRU 變差，原因未確認（推測是臉部點帶入比劃者特徵）
+- 官方切分（僅供參考）：全 100 詞 GRU 61~63%
+- 左右手 slot 依 MediaPipe 的 handedness 標籤；MediaPipe 假設輸入是翻轉過的自拍畫面，而 WLASL 與 webcam 原始畫面都沒翻，所以標籤不一定等於比劃者真正的左右手。重點是兩邊一致：送進 MediaPipe 與存檔的畫面都不可翻轉，只有預覽可以（2026-09-27 已驗證錄製工具符合）
+
+## 改進實驗（GRU、正規化開、signer 分組 5-fold × 3 seed）
+
+| 設定 | 說明 | top-1 | top-3 |
+|---|---|---|---|
+| A_local | Hands + 手形特徵 | **69.0** ± 0.7 | 83.2 |
+| A | Hands（基線，重跑 3 seed） | 68.0 ± 0.8 | 83.3 |
+| A_local_aug | Hands + 手形 + 增強 | 67.7 ± 1.3 | 83.9 |
+| Barms_local_aug | Hands + 肩肘腕 + 手形 + 增強 | 66.7 ± 1.2 | 83.6 |
+| A_aug | Hands + 增強 | 66.6 ± 0.4 | **84.7** |
+| Bupper_local_aug | Hands + 含臉部 Pose + 手形 + 增強 | 65.9 ± 0.5 | 84.3 |
+| Barms | Hands + 肩肘腕 | 63.7 ± 1.6 | 81.1 |
+
+± 為 3 個 seed 的標準差。上表為 30 詞；全 100 詞如下：
+
+| 設定 | top-1 | top-3 |
+|---|---|---|
+| A_local_aug | **59.0** ± 1.8 | 76.7 |
+| A_aug | 58.4 ± 1.2 | 76.7 |
+| Bupper_local_aug | 57.9 ± 0.3 | **76.8** |
+| A_local | 57.8 ± 0.7 | 74.6 |
+| Barms_local_aug | 57.7 ± 0.3 | 76.5 |
+| A | 57.2 ± 2.0 | 73.8 |
+| Barms | 52.6 ± 0.1 | 70.3 |
+
+完整數字：`outputs/improve/summary.csv`
+
+- 只用肩肘腕（63.7）比含臉部點的舊版 B（58.0）好，臉部點確實有害，但 Pose 整體仍不如只用手
+- 30 詞：增強讓 top-3 小幅上升、top-1 小幅下降；手形特徵差異在 seed 誤差內
+- 全 100 詞：增強有效（top-1 +1~2、top-3 +3）；加了增強後 Pose 不再扣分
+- 所有改進的幅度都小，推測瓶頸是資料量（每詞 3~16 支、64 位比劃者）
+
+## 預訓練結果（GRU、雙手 + 手形 + 增強，signer 分組 5-fold × 3 seed）
+
+| 設定 | 100 詞 top-1 | 100 詞 top-3 | 30 詞 top-1 | 30 詞 top-3 |
+|---|---|---|---|---|
+| 從頭訓練（A_local_aug） | 59.0 ± 1.8 | 76.7 | 67.7 ± 1.3 | 83.9 |
+| 一般版預訓練（A_local_aug_pt，encoder 0.3 倍學習率） | 68.3 ± 0.6 | 83.7 | 75.1 ± 0.5 | 90.2 |
+| 一般版預訓練（A_local_aug_pt_full，相同學習率） | 67.5 ± 0.3 | 83.0 | 74.8 ± 1.0 | 89.6 |
+| 比劃者獨立版，GRU 128、預訓練 60 epoch（A_local_aug_pt_strict） | 61.6 ± 0.5 | 79.5 | 72.1 ± 0.8 | 88.6 |
+| 比劃者獨立版，GRU 128、150 epoch（_h128e150） | 62.3 ± 0.2 | 79.5 | 70.5 ± 0.9 | 87.7 |
+| **比劃者獨立版，GRU 256、60 epoch（_h256e60），目前最好** | **65.1** ± 0.6 | **81.1** | **74.8** ± 0.9 | **89.3** |
+| 比劃者獨立版，GRU 256、150 epoch（_h256e150） | 63.1 ± 1.0 | 81.0 | 72.0 ± 1.0 | 89.2 |
+
+- 預訓練池：10,873 支、1,892 詞、77 位比劃者；一般版驗證 top-1 23.8%、top-5 56.6%，訓練 26 秒
+- 一般版的測試影片 99~100% 其比劃者出現在預訓練資料（比別的詞）→ 成績偏高；strict 版每折排除測試比劃者重新預訓練（10 個模型，各約 20 秒）
+- strict 版的預訓練資料少了 12~28%，「認得這個人」與「資料變少」兩個因素無法完全分開
+- 調參：GRU 256 比 128 好（100 詞 +3.5、30 詞 +2.7）；預訓練 150 epoch 反而比 60 差（推測太貼合預訓練的詞）
+- 重跑原設定得到完全相同的數字，實驗可重現（舊結果保留在 `outputs/improve/archive/`）
+- 30 詞最好 74.8% / 89.3%，距 75% / 90% 只差 0.2 / 0.7 點，在 seed 誤差（±0.9）內
+
+## 逐詞分析（A_local_aug_pt_strict_h256e60，30 詞）
+
+- 核心詞平均 top-1 69.2%、top-3 83.4%；干擾詞 78.4%、92.7% → demo 句子用的詞反而最難
+- 核心詞 top-1：pizza 33%、what 50%、need 56%、go 67%、mother 73%、want 74%、doctor 80%、school 85%、like 87%、who 88%
+- 常見混淆：want→what（26%）、tell→who（30%）、pizza→candy / yes（各 17%）、what→before（19%）
+- 5 個 demo 句子全部認對（各詞相乘）：只看第一名 21~50%；每詞都在前三名 52~69% → 要重選句子並走前三名 + LLM 模式
+- 完整結果：`outputs/improve/analysis/`
+
+## 各階段進度
+
+| 階段 | 狀態 |
+|---|---|
+| 環境與資料下載 | ✅ 完成 |
+| 關鍵點抽取（Hands + Pose） | ✅ 1,007 / 1,007 |
+| 偵測率 pilot | ✅ 完成 |
+| 前處理（肩寬正規化、裁掉休息幀、補值、依時間重取樣） | ✅ 完成 |
+| 30 詞 demo 子集選詞（20 個干擾詞） | 🚧 暫定版，見 `src/aslcv/data.py` |
+| 分類器基線（RF/SVM、GRU）+ signer 分組 CV | ✅ 完成（144 組） |
+| 資料增強、手形特徵、Pose 扣分原因 | ✅ 完成 |
+| WLASL2000 關鍵點抽取（預訓練用） | ✅ 10,873 / 10,873 |
+| 預訓練 + 微調（一般版、比劃者獨立版、調參） | ✅ 完成 |
+| 錯誤分析 | 🚧 逐詞準確率與混淆詞對完成；混淆矩陣圖、ASL-LEX 對照未做 |
+| 缺失影片清單（Google Form） | ✅ 已產生 `data/meta/missing.txt`，待上傳 |
+| Transformer、消融實驗 | ⏳ 未開始 |
+| LLM 組句評估與模型試比 | ⏳ 未開始 |
+| webcam 錄製 | 🚧 工具已寫好，待筆電測試 |
+| demo 程式 | ⏳ 未開始（需在筆電上做，伺服器沒有攝影機） |
+
+## Git 狀態
+
+- 分支 `master`，沒有遠端
+- 最近 commit：`005b08b` Pretraining tuning + per-gloss analysis；`98633a1` Ignore pretrained checkpoints；`7f3857f` Strict pretraining；`f8d812e` WLASL2000 pretraining + webcam recorder（共 8 個）
+- 未 commit：只有 `STATUS.md`（檢查用，不 commit）
+
+## 取得原始影片（未包含在壓縮檔中）
+
+```python
+from huggingface_hub import snapshot_download
+snapshot_download("Voxel51/WLASL", repo_type="dataset", local_dir="data/raw/hf_wlasl",
+                  ignore_patterns=["frames.json", "*.gif"])
+```
+
+WLASL 授權為 C-UDA，僅限學術用途，請勿分享到專案成員以外。
+
+## LLM 組句模擬（2026-09-26，`scripts/llm_sim.py`，結果在 `outputs/llm_sim/`）
+
+5 個 demo 句子 × 40 次，候選來自 A_local_aug_pt_strict_h256e60 的真實測試預測（只給排序、沒給信心分數）：
+
+| 模型 | 只用第一名整句全對 | 上限（正確詞都在前三名） | LLM 從前三名挑，整句全對 | 重試率 | 自己加內容詞 |
+|---|---|---|---|---|---|
+| qwen2:7b | 36% | 63% | 17% | 28% | 48% |
+| mistral:7b-instruct | 36% | 63% | 18% | 77% | 14% |
+| qwen2.5:14b | 36% | 63% | 17% | 24% | 37% |
+
+- 讓 LLM 自由從前三名挑，反而比只用第一名差一半；第一名本來就對時，LLM 只保留 25~38%
+- 典型錯誤：把 WANT 換成 WHAT 以造出問句、加入沒比的詞（dinner、dog）
+- 結論：不能讓 LLM 自己挑詞；要改成「辨識分數 + 語言模型分數」的組合，或由使用者從前三名點選
+
+## LLM 組句模擬 v2（2026-09-26，`scripts/llm_sim2.py`，結果 `outputs/llm_sim/v2_*`）
+
+修正 v1：中性提示詞、挑詞與造句拆成兩步、可選擇附上辨識機率。同一批 200 次試驗（5 句 × 40）。
+
+| 模型 | 只給排序 | 附機率 | 附機率時保留正確第一名 | 修正第 2、3 名 |
+|---|---|---|---|---|
+| qwen2:7b | 2% | 32% | 89% | 15% |
+| mistral:7b-instruct | 3% | 10% | 45% | 25% |
+| qwen2.5:14b | 6% | 28% | 81% | 35% |
+| （參考）只用第一名 | 36% | | | |
+| （參考）上限 | 63% | | | |
+
+- 信心分數是關鍵（沒給分數時 LLM 幾乎不理排序）；提示詞與格式修正後，無效回覆降到 0~23%
+- 只在第一名機率 < 0.2~0.5 時才讓 LLM 挑：36~37%，與只用第一名相同 → LLM 修對的和改錯的一樣多
+- 造句這一步表現好：95~99% 合規，自己加詞表詞 1~10%，每句 0.4~0.8 秒（伺服器 GPU）
+- 結論：語言上下文無法分辨這些候選（例如 WANT／WHAT 都通順），LLM 只適合造句；挑詞交給辨識第一名 + 使用者點選
+
+## 錯誤分析（2026-09-26，`scripts/error_analysis.py`）
+
+- 混淆矩陣：`outputs/figures/confusion_demo30.png`；詞對與 ASL-LEX 特徵：`outputs/error_analysis/pairs_*.csv`
+- ASL-LEX 2.0（`data/meta/asllex/`，CC BY-NC）：30 詞全部對到條目，其中 11 個用第一個變體；100 詞對到 98 個（forget、short 沒有）
+- 30 詞最常混淆的 20 組詞對，特徵相同的比例（對照：所有詞對隨機配對）：主要位置 50%（31%）、動作 62%（47%）、單雙手類型 50%（40%）、手形 15%（5%）
+- 解讀：模型靠「手在哪、怎麼動」分詞，手形細節分得差；TELL／WHO 只差拇指（1 vs L 手形）
+- 更正（2026-09-26）：WANT／WHAT 在 ASL-LEX 這 5 個欄位相同，但 Movement 欄位只記路徑形狀（Straight），不記方向。實際上 WANT 是往身體拉回＋手指彎成爪形，WHAT 是往前、往兩側＋疑問表情，移動方向不同；WANT 的「拉回」主要在深度方向，2D 座標看不清楚 → 這是 3D 消融 (b) 要驗證的
+- 限制：只有 20 組詞對、11 個詞用變體對應、很多動作欄位是空值
+
+## 3D 消融 + 巢狀選模 + 官方切分（2026-09-26，`scripts/ablation3d.py`，結果 `outputs/ablation3d/summary_*.csv`）
+
+特徵（皆以 2D 雙手+手形為底，比劃者獨立預訓練，5 折 × 3 seed，% mean ± sd）：
+
+| 特徵 | 100 詞 h128 | 100 詞 h256 | 30 詞 h128 | 30 詞 h256 |
+|---|---|---|---|---|
+| 2D | 61.6 ± 0.5 | 65.1 ± 0.6 | 72.1 ± 0.8 | 74.8 ± 0.9 |
+| +a 手指角度＋掌心法向量（含 z） | 66.1 ± 0.6 | 66.8 ± 0.4 | 74.3 ± 0.9 | 76.5 ± 0.8 |
+| +a 對照：同樣角度但 z=0 | — | 67.6 ± 0.3 | — | 77.1 ± 0.0 |
+| +b 手腕相對肩膀的深度 | 61.4 ± 0.6 | 64.4 ± 0.8 | 72.5 ± 0.2 | 72.9 ± 0.4 |
+| +a+b | 66.1 ± 0.1 | 68.9 ± 0.2 | 75.5 ± 0.7 | 79.1 ± 2.4 |
+
+- 巢狀選模（內層驗證選設定、外層測試報告）：100 詞 66.6 ± 0.6（top-3 83.6）；30 詞 76.8 ± 1.9（top-3 91.7）；多半選到 ab
+- 官方切分（HF 副本 test 只有 100 支）：100 詞最高 73.0 ± 1.0（ab h256），2D h256 72.7 ± 1.2
+- 詞對錯誤（每 seed）：shirt→thursday 4.0 → 0（有角度特徵就消失）；want→what 2.3~4.3，各組都沒改善
+- 限制：內層驗證的比劃者有出現在預訓練資料；ab 的提升無法歸因（b 單獨無效、a 的 z 無貢獻，缺 a2d+b 對照）
+
+### 3D 特徵的定義與限制（2026-09-27 補充）
+
+- 手指角度：每根手指「手腕→MCP→PIP→DIP→指尖」鏈上中間 3 個關節的夾角（arccos 後 ÷ π），每手 15 個
+- 掌心法向量：外積 (p5 − p0) × (p17 − p0)，正規化成單位向量（p0 手腕、p5 食指 MCP、p17 小指 MCP），不是平面擬合
+- **z = 0 時（a2d、a2db、a2dp）**：兩個向量都在影像平面上，外積只剩 z 分量 → 法向量恆為 (0, 0, ±1)，只剩 1 位元資訊：
+  食指和小指在影像上的左右順序（手掌朝鏡頭或背向鏡頭，搭配左右手）；手指角度則變成投影到影像平面的 2D 角度
+- 有 z 時用 MediaPipe normalized z（相對手腕的深度、與 x 同尺度）；world landmarks 沒有存，這輪不重抽
+- 手腕深度 (b)：(Pose 手腕 z − 兩肩 z 平均) × 寬高比 ÷ 肩寬
+- 掌寬：|p5 − p17|（2D，已以肩寬為單位）；手指彎曲不影響，手掌轉向時變窄
+
+### 30 詞干擾詞的挑法
+
+- 2026-09-24 與基線一起定下（commit d18e943），當時還沒有任何辨識結果
+- 依據：提案候選詞中影片數 ≥ 7 的，加上 WLASL100 裡影片數與比劃者人數最多、可用於造句的詞；偵測率有看過但未作為條件
+- 沒有依辨識結果挑，但挑的是影片最多的詞 → 30 詞的數字會比隨機 30 詞偏樂觀
+- 逐詞分析建議換掉 PIZZA 等難認的詞，目前**尚未更換**；若之後依辨識結果換詞，報告需註明
+
+### 官方切分的文獻對照（WLASL100 top-1，均為官方切分）
+
+| 方法 | top-1 | 備註 |
+|---|---|---|
+| Pose-GRU（WLASL 論文） | 46.5% | |
+| Pose-TGCN（WLASL 論文） | 55.4% | |
+| SPOTER（2022） | 63.2% | |
+| Roh 等人 2024（MediaPipe Holistic + Transformer） | 76% → 83% | 加正規化與增強後 83% |
+| 本專題（GRU，a+b，h256） | 73.0 ± 1.0% | test 只有 HF 副本的 100 支（官方 258 支）；訓練只有 907 支；**多用了其他 1,892 詞、10,873 支影片的預訓練**，文獻方法未必有 |
+
+### 錯誤分析假說（只記錄，未驗證）
+
+- 3D 特徵後仍剩下的兩組主要混淆 WANT→WHAT、TELL→WHO，被猜成的都是疑問詞（WHAT、WHO）
+- ASL 的 wh 疑問詞通常搭配皺眉等臉部標記；目前特徵完全不含臉，可能是模型只能靠手、分不開的原因之一
+
+### 3D 收尾：2×2 + 掌寬 + 配對比較（2026-09-27，`outputs/ablation3d/summary_paired.csv`）
+
+配對比較 = 同一（外層折、seed）兩設定 top-1 相減，15 組中幾組變好、平均差（點）。GRU 256：
+
+| 比較 | 100 詞 變好 / 平均差 | 30 詞 變好 / 平均差 |
+|---|---|---|
+| 2D → 加角度（z=0） | 13/15，+2.5 | 11/15，+2.3 |
+| 角度 z=0 → 有 z（無手腕深度） | 5/15，−0.8 | 5/15，−0.6 |
+| 加手腕深度（角度 z=0） | 5/15，+0.3 | 7/15，+0.7 |
+| 加手腕深度（角度有 z） | 11/15，+2.1 | 9/15，+2.6 |
+| 角度（z=0）→ 再加掌寬 | 2/15，−1.6 | 6/15，−0.1 |
+
+- 唯一穩定的進步是「手指角度」本身；z、手腕深度、掌寬都**沒有偵測到穩定的幫助**（ab 的組合效果只在有 z 時出現，z=0 時消失）
+- 解讀限制：同一折的 3 個 seed 用同一批訓練／測試影片，彼此不獨立，真正獨立的只有 5 折；
+  比差值標準差（2~5 點）更小的效果，這個設計分不出來 → 「沒偵測到」不等於「沒有效果」
+- 診斷圖（`outputs/figures/depth_palm_diagnosis.png`）：手腕深度 AUC 0.56 / 0.67（分不開）；掌寬 AUC 0.81（WANT/WHAT）、0.72（TELL/WHO）；
+  加入掌寬後，整體 top-1 與 WANT→WHAT 錯誤數都沒有改善
+- WANT→WHAT、TELL→WHO 的錯誤數在所有設定都沒有下降；SHIRT→THURSDAY 加角度後 4.0 → 0~0.7
+- 觀察（數量小，只是觀察）：30 詞 GRU 256 加任何特徵後，WANT→WHAT 從 2.3 次／seed 增加到 3.3~4.0 次；
+  兩個詞起手都是掌心朝上的 5 手形，角度特徵可能讓兩者更像
+- 巢狀選模（候選含全部設定，a2d 對照組除外）：100 詞 66.6 ± 0.7（top-3 83.7）；30 詞 76.2 ± 1.3（top-3 91.4）
+  - 每折選到的設定：「角度有 z + 手腕深度」(ab) 佔 30 詞 73%、100 詞 40%（15 組中）→ 因 ab 的效果不穩定，改成固定特徵
+- **GRU 正式成績**：固定「2D + 角度（z=0）」(a2d)，只用內層驗證選 GRU 大小（128/256）：
+  100 詞 66.5 ± 0.5（top-3 83.8）；30 詞 75.8 ± 0.3（top-3 92.9）。± 為 3 個 seed 的標準差
+- 限制：a2d 這組特徵本身是用 GRU 在同一批外層測試折上比較後選出來的（不是內層驗證選的），正式成績仍略偏樂觀；
+  之後的 Transformer、RF/SVM 也沿用這組特徵，這個限制同樣適用
+- 3D 到此收尾；不重抽 world landmarks
+
+## Transformer（進行中，2026-09-27）
+
+- 架構出處：Roh, Lee, Hwang, Cho & Park (2024), *Preprocessing Mediapipe Keypoints with Keypoint Reconstruction and
+  Anchors for Isolated Sign Language Recognition*, LREC-COLING 2024 SLTAT Workshop, §4.3（https://aclanthology.org/2024.signlang-1.36.pdf）
+- 照論文：只用 encoder、4 層 vanilla Transformer encoder、可學習的位置編碼、串接 class token、對 class token 接線性層
+- 論文沒寫、事先固定（未調）：heads 4、前饋 4 × d_model、dropout 0.1、pre-LN、每幀一個 token；d_model ∈ {128, 256} 由內層驗證選
+- 與論文不同：訓練沿用本專題 GRU 的設定（AdamW + OneCycle、label smoothing 0.1、微調 100 epoch、encoder 學習率 0.3 倍），
+  學習率預訓練 1e-3、微調 5e-4；論文是 Adam、固定 1e-5、200 epoch、batch 4
+- 特徵與流程與 GRU 相同：a2d（2D + 角度 z=0）、比劃者獨立預訓練（1,892 詞）、同一套巢狀選模與 5 折配對比較
+- RF/SVM 用同一組 a2d 特徵重跑（`scripts/rfsvm_a2d.py`，無預訓練、無增強）
+
+## 錄製與 webcam 評估工具（2026-09-27）
+
+- 共用模組 `src/aslcv/live.py`：攝影機 + MediaPipe、Segment、存檔、鏡像預覽、播放參考影片（錄製與 demo 共用）
+- `scripts/webcam_record.py`：每個詞先播 `data/reference/<gloss>.mp4`，空白鍵開始/結束，p 重播、r 重錄、n 跳過、q 離開
+- `scripts/make_reference.py`：每詞挑一支參考影片（寬 ≥ 480 優先、偵測率最高；只看畫質與偵測率），清單 `data/reference/reference.csv`
+- `scripts/train_final.py` → `models/final/gru_demo30_a2d.pt`：30 詞全部影片、a2d、GRU 256（內層驗證平均 71.5% > 128 的 70.8%）、一般版預訓練
+  → 看過全部 WLASL 影片，只能用自錄資料評估
+- `scripts/webcam_eval.py`：評估 `data/webcam/<signer>/session<k>/*.npz`，輸出 `outputs/webcam/`
+- `scripts/bench_latency.py`：每個詞推論一次的延遲（preprocess + 分類器，CPU / MPS）與 MediaPipe 每幀時間
+  - 伺服器 CPU（4 執行緒，共用主機，僅供參考）：preprocess 1.8 ms；GRU 256 5.8 ms；Transformer 128 1.6 ms、256 3.0 ms；MediaPipe 每幀 80 ms
+
+### RF/SVM（a2d 特徵，signer 5 折 × 3 seed；官方切分）
+
+| 模型 | 30 詞 5 折 | 30 詞官方 | 100 詞 5 折 | 100 詞官方 |
+|---|---|---|---|---|
+| RF | 70.0 ± 0.8 | 72.5 ± 3.4 | 58.1 ± 0.4 | 61.3 ± 1.2 |
+| SVM | 58.0 | 61.8 | 47.2 | 52.0 |

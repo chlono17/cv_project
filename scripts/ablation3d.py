@@ -45,9 +45,10 @@ def strict_ckpt(feat, hidden, vocab, fold, net="gru"):
     return ROOT / f"models/pretrain/strict_{_tag(feat, hidden, net)}/{vocab}_fold{fold}.pt"
 
 
-def run(vocab, feat, hiddens, seeds, official, k_aug, net="gru"):
+def run(vocab, feat, hiddens, seeds, official, k_aug, net="gru", no_pretrain=False):
     cfg = FEATURE_SETS[feat]
-    label = feat if net == "gru" else f"{feat}_tf"  # 結果檔的 feat 欄位；Transformer 加 _tf
+    # 結果檔的 feat 欄位：Transformer 加 _tf；不預訓練加 _nopt
+    label = (feat if net == "gru" else f"{feat}_tf") + ("_nopt" if no_pretrain else "")
     OUT.mkdir(parents=True, exist_ok=True)
     csv, pcsv = OUT / f"{vocab}_{label}.csv", OUT / f"preds_{vocab}_{label}.csv"
     done = set(map(tuple, pd.read_csv(csv, dtype=str)[KEYS].values)) if csv.exists() else set()
@@ -61,8 +62,11 @@ def run(vocab, feat, hiddens, seeds, official, k_aug, net="gru"):
         if key in done:
             return
         t = time.time()
-        kw = dict(FINETUNE, lr=5e-4) if net == "transformer" else FINETUNE
-        m = TorchModel(len(glosses), seed, init=str(init), **kw).fit(X[tr], y[tr], Xa[tr])
+        if no_pretrain:  # 從頭訓練：沿用改進實驗的設定（150 epoch、單一學習率），只指定模型大小
+            m = TorchModel(len(glosses), seed, hidden=hidden, net=net).fit(X[tr], y[tr], Xa[tr])
+        else:
+            kw = dict(FINETUNE, lr=5e-4) if net == "transformer" else FINETUNE
+            m = TorchModel(len(glosses), seed, init=str(init), **kw).fit(X[tr], y[tr], Xa[tr])
         s = m.scores(X[te])
         row = dict(zip(KEYS, key), n_train=len(tr), n_test=len(te), fit_s=round(time.time() - t, 1),
                    top1=topk_acc(s, y[te], 1), top3=topk_acc(s, y[te], 3))
@@ -168,6 +172,7 @@ if __name__ == "__main__":
     ap.add_argument("--official", action="store_true")
     ap.add_argument("--k-aug", type=int, default=10)
     ap.add_argument("--net", default="gru", choices=["gru", "transformer"])
+    ap.add_argument("--no-pretrain", action="store_true", help="不預訓練、從頭訓練（分開模型與預訓練的貢獻）")
     ap.add_argument("--summary", action="store_true")
     ap.add_argument("--paired", action="store_true")
     a = ap.parse_args()
@@ -176,4 +181,4 @@ if __name__ == "__main__":
     elif a.summary:
         summary()
     else:
-        run(a.vocab, a.feat, a.hidden, a.seeds, a.official, a.k_aug, a.net)
+        run(a.vocab, a.feat, a.hidden, a.seeds, a.official, a.k_aug, a.net, a.no_pretrain)

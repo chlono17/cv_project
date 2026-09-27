@@ -1,7 +1,7 @@
 """用部署模型評估自錄的 webcam 片段（data/webcam/<signer>/session<k>/*.npz）。
 
   python scripts/webcam_eval.py                      # 全部錄製者、全部 session
-  python scripts/webcam_eval.py --signer A --session 1
+  python scripts/webcam_eval.py --signer chuyi --session A
 每段片段做與訓練相同的 preprocess，模型預測後與檔名的詞比對。
 輸出 outputs/webcam/eval_<signer>_<session>.csv（逐段）並印出 top-1 / top-3、逐詞準確率、常見混淆。
 """

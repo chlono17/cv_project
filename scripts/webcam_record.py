@@ -1,11 +1,13 @@
 """筆電 webcam 錄製工具（§3.3 自錄測試集）。每個詞先播放 WLASL 參考影片，空白鍵開始／結束一段，存關鍵點與原始影片。
 
-  python scripts/webcam_record.py --signer A --session 1 --reps 5
-  python scripts/webcam_record.py --signer A --session 1 --words want pizza --reps 2   # 只錄指定詞
+  python scripts/webcam_record.py --signer chuyi --session A --reps 5
+  python scripts/webcam_record.py --signer chuyi --session A --words want pizza --reps 2   # 只錄指定詞
+session 名稱：A = 可拿來微調的第一輪；B 與其他人的資料只當測試（README §3.3）。
 
 按鍵：空白 = 開始/結束錄製　p = 重播參考影片　r = 重錄上一段　n = 跳過這個詞　q = 離開（已錄的都會保留）
 參考影片：data/reference/<gloss>.mp4（scripts/make_reference.py 產生）；沒有就略過播放。
-輸出：data/webcam/<signer>/session<k>/<gloss>_<n>.npz（格式與 data/keypoints 相同）、.mp4、log.csv
+輸出：data/webcam/<signer>/session<k>/<gloss>_<n>.npz（格式與 data/keypoints 相同）、.mp4（原始畫面）、log.csv
+送進 MediaPipe 與存檔的都是未翻轉的原始畫面（與 WLASL 相同）；只有螢幕預覽與參考影片播放做鏡像。
 中斷後重新執行，會從還沒錄的段落接著錄。錄製與 demo 共用 src/aslcv/live.py。
 """
 import argparse
@@ -26,8 +28,8 @@ WIN = "webcam_record"
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--signer", required=True, help="錄製者代號，例如 A、B")
-    ap.add_argument("--session", type=int, required=True)
+    ap.add_argument("--signer", required=True, help="錄製者代號，例如 chuyi")
+    ap.add_argument("--session", required=True, help="A 或 B（A 可用於微調，B 只當測試）")
     ap.add_argument("--reps", type=int, default=5)
     ap.add_argument("--words", nargs="+", default=DEMO30)
     ap.add_argument("--camera", default="0", help="攝影機編號或影片路徑")
