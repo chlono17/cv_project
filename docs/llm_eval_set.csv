@@ -19,8 +19,8 @@ id,type,sequence,expected_en,expected_zh_tw
 18,第三人稱主詞,MAN DEAF,The man is deaf.,那個男人是聾人。|那個男人聽不見。
 19,時間詞,EAT BEFORE WORK,I eat before work.|I ate before work.,我上班前吃東西。|我上班前吃過了。
 20,時間詞,TELL MOTHER LATER,I will tell mother later.|I'll tell my mother later.|I will tell my mother later.,我等一下會告訴媽媽。
-21,否定/肯定,NO WANT CANDY,"No, I don't want candy.|No, I do not want candy.",不，我不要糖果。|不，我不想要糖果。
-22,否定/肯定,NO TIME,I have no time.|There is no time.,我沒有時間。|沒時間了。
+21,否定/肯定,NO WANT CANDY,"No, I don't want candy.|No, I do not want candy.|I don't want candy.|I do not want candy.",不，我不要糖果。|不，我不想要糖果。
+22,否定/肯定,NO TIME,I have no time.|There is no time.|I don't have time.|I do not have time.,我沒有時間。|沒時間了。
 23,否定/肯定,YES WANT HELP,"Yes, I want help.|Yes, I want to help.",是的，我想要有人幫忙。|是的，我想幫忙。
 24,否定/肯定,YES LIKE DOG,"Yes, I like dogs.|Yes, I like the dog.",是的，我喜歡狗。
 25,一詞多義,WANT DRINK,I want a drink.|I want to drink.,我想要一杯飲料。|我想喝東西。

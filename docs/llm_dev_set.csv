@@ -13,7 +13,7 @@ id,type,sequence,expected_en,expected_zh_tw
 12,第三人稱主詞,MAN WANT DRINK,The man wants a drink.|The man wants to drink.,那個男人想要一杯飲料。|那個男人想喝東西。
 13,第三人稱主詞,FAMILY EAT PIZZA,My family eats pizza.|My family is eating pizza.|The family is eating pizza.,我的家人吃披薩。|家人在吃披薩。
 14,時間詞,WALK LATER,I will walk later.|I'll walk later.,我等一下會去走路。|我晚點再走。
-15,否定/肯定,NO LIKE APPLE,"No, I don't like apples.|No, I do not like apples.",不，我不喜歡蘋果。
+15,否定/肯定,NO LIKE APPLE,"No, I don't like apples.|No, I do not like apples.|I don't like apples.|I do not like apples.",不，我不喜歡蘋果。
 16,否定/肯定,YES GO SCHOOL,"Yes, I go to school.|Yes, I am going to school.|Yes, I'm going to school.",是的，我去上學。|對，我要去學校。
 17,一詞多義,WORK LATER,I will work later.|I'll work later.,我等一下要工作。|我晚點要工作。
 18,ASL 語序,LATER TELL MAN,I will tell the man later.|I'll tell the man later.,我等一下會告訴那個男人。

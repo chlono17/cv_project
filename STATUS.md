@@ -857,3 +857,23 @@ dev 集 20 句；t0 = temperature 0 跑 1 次（demo 設定）；取樣 = 官方
   第二個條件（MacBook Air 暖機後延遲 ≤ 3 秒）還沒量
 - 中斷事件：第一次跑 qwen3.5:4b 時，輸出被 `head` 截斷，腳本在第 29 句停下；續跑時接著寫，前 29 句沿用
   （程式碼、參數都一樣）。中斷留下的模型佔著 GPU 0（3.9 GB），腳本在等 GPU，由 Claude 手動卸載；腳本已改成等 GPU 前先卸載自己載入的模型
+
+### 依 dev 集結果做的檢查程式變更：NO 可以由 no 或 not 滿足（2026-09-28 00:44:09 CST，檢查程式 commit `82ec50d`）
+
+- 原因：dev 集的 NO LIKE APPLE，qwen3.5:4b 兩次都寫 `I do not like apples.`（正確的英文，保留了 NO 的意思），qwen2.5:7b 寫 `I don't like apples.`，
+  都因為「每個詞都要出現」被擋（not 不算 NO 的詞形變化）。檢查程式的目的是確保每個手語詞都沒被丟掉；不改的話，
+  評估集和 demo 遇到最自然的否定句都會被擋，量到的是檢查程式的缺陷，不是 LLM 的能力（跟 don't 同一原則）
+- 做法：縮寫展開後，NO 可以由 no 或 not 滿足。單元測試：NO LIKE APPLE 的 I do not like apples. / I don't like apples. 通過、I like apples. 擋；
+  NO WANT CANDY 的 I do not want. 仍擋（缺 CANDY）
+- 已知限制（原本規則就有，這次沒改）：not 是允許補的助動詞，所以詞序列裡沒有 NO 也能加否定（LIKE APPLE → I do not like apples. 會通過）
+- 這次變更發生在評估集被任何模型跑過之前，所以可以改；dev 集 8 組全部用新版重跑（見下方）
+- dev 集的 NO LIKE APPLE 跟著加收 I don't like apples. / I do not like apples.
+
+### §7.2 評估集重新鎖定（2026-09-28 00:44:09 CST）
+
+- 改了什麼：NO WANT CANDY 加收 I don't want candy. / I do not want candy.；NO TIME 加收 I don't have time. / I do not have time.
+  原因：同上，這兩種是最自然的否定句；評估集仍未被任何模型跑過
+- 新的 sha256 **`ca7ce05910581fbbb2d35f7ece075db3618f214d95b6d9942274aee38efd5b84`**（取代 36f69576…）；檢查程式 **`82ec50d`**，30 組所有期望英文都通過。兩者一起鎖定，規則同前
+- 改良 prompt 的例句檢查：跟 dev 集、評估集都沒有相同或子序列的關係，所以 dev 分數都算數。最接近的是：
+  例句 LATER WALK DOG ↔ dev WALK LATER（共用 WALK、LATER）、↔ 評估集 DOG PLAY LATER（共用 DOG、LATER）。
+  WALK LATER 的 dev 結果另外列出「不含這句」的分數
