@@ -28,7 +28,7 @@ GROUPS = [("qwen3.8:27b", False, QWEN3_OFF), ("qwen3.8:27b", True, QWEN3_ON),
           ("qwen3.5:4b", False, QWEN3_OFF), ("qwen2.5:7b", None, QWEN25)]
 OUT = ROOT / "outputs/llm_compare/runs.csv"
 COLS = ["model", "think", "prompt", "run", "id", "sequence", "en", "zh_tw", "first_ok", "retries", "fallback",
-        "attempts", "secs", "server_secs", "load_secs", "thinking_chars", "gpu_ratio"]
+        "attempts", "calls", "secs", "server_secs", "load_secs", "thinking_chars", "gpu_ratio"]
 
 
 def api(path, body=None):
@@ -96,7 +96,7 @@ def main():
                 print(f"   /api/ps：GPU 比例 {ratio}", flush=True)
             row = dict(model=model, think=think, prompt=prompt, run=rn, id=r["id"], sequence=r["sequence"],
                        en=en if en is not None else "", zh_tw=zh, first_ok=log[0]["ok"], retries=len(log) - 1,
-                       fallback=en is None, attempts=json.dumps(log, ensure_ascii=False), secs=round(secs, 3),
+                       fallback=en is None, attempts=json.dumps(log, ensure_ascii=False), calls=json.dumps(calls), secs=round(secs, 3),
                        server_secs=round(sum((c.get("total_duration") or 0) for c in calls) / 1e9, 3),
                        load_secs=round(sum((c.get("load_duration") or 0) for c in calls) / 1e9, 3),
                        thinking_chars=sum(c.get("thinking_chars", 0) for c in calls), gpu_ratio=ratio)

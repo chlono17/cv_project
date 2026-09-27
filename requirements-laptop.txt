@@ -6,3 +6,5 @@ pandas==3.0.6
 scikit-learn==1.9.1
 torch==2.14.0
 joblib==1.6.0
+# scripts/bench_llm.py（LLM 造句）只用 Python 內建模組：直接用 urllib 呼叫 Ollama 的 HTTP API，不需要 ollama 的 Python 套件；
+# opencc 只在伺服器評分（scripts/llm_score.py）時用，筆電不需要

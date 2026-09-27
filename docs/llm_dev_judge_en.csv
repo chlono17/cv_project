@@ -36,3 +36,6 @@ LATER TELL MAN,Tell man later,0,0,只換詞序，沒補任何詞
 DOG WANT WHAT,The dog wants what?,1,0,回聲問句，不是一般問句的寫法
 WANT COMPUTER,I want the computer.,1,1,
 FAMILY EAT PIZZA,I eat pizza with my family.,0,1,主詞變成 I，家人變成介係詞的受詞
+NO LIKE APPLE,I do not like apple.,1,0,apple 缺複數或冠詞
+NO LIKE APPLE,I do not like an apple.,1,1,合文法，但只說一顆蘋果，較不自然
+NO LIKE APPLE,I do not like apple,1,0,apple 缺複數或冠詞
