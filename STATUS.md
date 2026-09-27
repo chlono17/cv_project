@@ -166,16 +166,22 @@ cv_project/
 | 資料增強、手形特徵、Pose 扣分原因 | ✅ 完成 |
 | WLASL2000 關鍵點抽取（預訓練用） | ✅ 10,873 / 10,873 |
 | 預訓練 + 微調（一般版、比劃者獨立版、調參） | ✅ 完成 |
-| 錯誤分析 | 🚧 逐詞準確率與混淆詞對完成；混淆矩陣圖、ASL-LEX 對照未做 |
+| 錯誤分析 | ✅ 逐詞準確率、混淆矩陣圖、ASL-LEX 對照；疑問詞（皺眉）假說只記錄未驗證 |
+| 3D 消融（2×2、手腕深度、掌寬、診斷圖）+ 巢狀選模 | ✅ 收尾：只有手指角度穩定有幫助；GRU 正式成績固定 a2d |
 | 缺失影片清單（Google Form） | ✅ 已產生 `data/meta/missing.txt`，待上傳 |
-| Transformer、消融實驗 | ⏳ 未開始 |
-| LLM 組句評估與模型試比 | ⏳ 未開始 |
-| webcam 錄製 | 🚧 工具已寫好，待筆電測試 |
+| Transformer（Roh et al. 2024 架構） | 🚧 預訓練中 |
+| GRU 不預訓練（分開模型與預訓練的貢獻） | 🚧 執行中 |
+| RF（a2d）/ SVM（a2d，內層驗證選 C、gamma） | RF ✅；SVM 🚧 重跑中 |
+| LLM 組句：挑詞模擬（v1、v2） | ✅ 用真實辨識預測模擬 5 個 demo 句子 × 40 次：LLM 自己挑詞不會比辨識第一名準（最好 32~36% vs 36%），造句這一步可靠（95~99% 合規） |
+| LLM 組句：demo 流程 | ✅ 暫定：辨識第一名 → 錯了由使用者從前三名點選 → LLM 只造句；**保留「前三名 + LLM」模式**當 webcam 準確率不夠時的退路 |
+| LLM 組句：README §7.2 評估（30 組手寫詞序列 + 參考句；詞涵蓋率、內容詞違規率、人工通順度 1~5；top-1 vs top-3 A/B） | ⏳ 未做 |
+| LLM 模型試比（§7.4：Gemma 3 4B、Qwen2.5-7B、Qwen3.5-9B；zh-TW 正確性；筆電每句 ≤ 3 秒） | ⏳ 未做（模擬只用了伺服器現有的 qwen2:7b、mistral:7b、qwen2.5:14b） |
+| webcam 錄製（session A） | 🚧 工具就緒並已驗證畫面未翻轉；待筆電錄 30 詞 × 5 次 |
 | demo 程式 | ⏳ 未開始（需在筆電上做，伺服器沒有攝影機） |
 
 ## Git 狀態
 
-- 分支 `master`，沒有遠端
+- 分支 `master`；GitHub 私人 repo 待建立（SSH 金鑰 chlono17 已可連線）
 - 最近 commit：`005b08b` Pretraining tuning + per-gloss analysis；`98633a1` Ignore pretrained checkpoints；`7f3857f` Strict pretraining；`f8d812e` WLASL2000 pretraining + webcam recorder（共 8 個）
 - 未 commit：只有 `STATUS.md`（檢查用，不 commit）
 
