@@ -3,7 +3,7 @@
 # data/ 已在 .gitignore，錄製資料（有人臉）不進 git，只用這支腳本搬。
 #   bash scripts/sync_webcam_to_server.sh
 set -euo pipefail
-SERVER="${SERVER:-chuyi@cguhpc2}"
+SERVER="${SERVER:-at}"  # ~/.ssh/config 的別名
 REMOTE="${REMOTE:-cv_project}"
 cd "$(dirname "$0")/.."
 [ -d data/webcam ] || { echo "沒有 data/webcam/，還沒錄製？"; exit 1; }

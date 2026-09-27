@@ -2,11 +2,11 @@
 # 筆電（macOS）安裝腳本：建 Python 環境、從伺服器複製程式／部署模型／30 詞參考影片，最後跑錄製工具的自我檢查。
 #
 # 第一次使用（在筆電的終端機）：
-#   scp chuyi@cguhpc2:~/cv_project/scripts/setup_laptop.sh ~/
+#   scp at:cv_project/scripts/setup_laptop.sh ~/
 #   bash ~/setup_laptop.sh
-# 可用環境變數覆寫：SERVER（預設 chuyi@cguhpc2；連不到就換成你 ssh 用的位址）、DEST（預設 ~/cv_project）、ENV（預設 aslcv）
+# 可用環境變數覆寫：SERVER（預設 at，即 ~/.ssh/config 的別名）、DEST（預設 ~/cv_project）、ENV（預設 aslcv）
 set -euo pipefail
-SERVER="${SERVER:-chuyi@cguhpc2}"
+SERVER="${SERVER:-at}"  # ~/.ssh/config 的別名
 REMOTE="${REMOTE:-cv_project}"          # 伺服器上的專案路徑（相對家目錄）
 DEST="${DEST:-$HOME/cv_project}"
 ENV="${ENV:-aslcv}"
@@ -20,7 +20,7 @@ rsync -av "$SERVER:$REMOTE/src" "$SERVER:$REMOTE/scripts" "$SERVER:$REMOTE/requi
       "$SERVER:$REMOTE/STATUS.md" "$SERVER:$REMOTE/.gitignore" "$DEST/"
 mkdir -p "$DEST/models" "$DEST/data"
 rsync -av "$SERVER:$REMOTE/models/mediapipe" "$SERVER:$REMOTE/models/final" "$DEST/models/"   # 17 MB + 8 MB
-rsync -av "$SERVER:$REMOTE/data/reference" "$DEST/data/"                                      # 22 MB，WLASL（C-UDA，限專案成員）
+rsync -av "$SERVER:$REMOTE/data/reference" "$DEST/data/"                                      # 41 MB（含 5 支格子影片），WLASL（C-UDA，限專案成員）
 
 echo "== 2/4 建 Python 3.11 環境 $ENV"
 if command -v conda >/dev/null 2>&1; then
