@@ -50,6 +50,19 @@ def test_rules_unchanged():
     assert not is_question("The dog eats.")
 
 
+
+def test_no_by_not():
+    assert ok("I do not like apples.", "NO LIKE APPLE")
+    assert ok("I don't like apples.", "NO LIKE APPLE")
+    assert ok("No, I don't like apples.", "NO LIKE APPLE")
+    assert ok("I don't want candy.", "NO WANT CANDY")
+    assert ok("I do not have time.", "NO TIME")
+    assert not ok("I like apples.", "NO LIKE APPLE")            # 否定不見了要擋
+    # 已知限制（原本規則就有，這次沒改）：not 是允許補的助動詞，所以沒有 NO 也能加否定
+    assert ok("I do not like apples.", "LIKE APPLE")
+    assert not ok("I do not want.", "NO WANT CANDY")            # 缺 CANDY 仍要擋
+
+
 if __name__ == "__main__":
     for name, f in list(globals().items()):
         if name.startswith("test_"):

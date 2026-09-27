@@ -20,6 +20,7 @@ AUXILIARIES = {"be", "am", "is", "are", "was", "were", "been", "being", "do", "d
                "have", "has", "had", "will", "would", "can", "could", "shall", "should", "may", "might", "must",
                "not", "n't", "'s", "'re", "'m", "'ll", "'d", "'ve"}
 FUNCTION_WORDS = SUBJECTS | ARTICLES | PREPOSITIONS | AUXILIARIES
+NEGATION = {"no": {"no", "not"}}
 WH_WORDS = {"what", "who", "where", "when", "why", "how", "which", "whose", "whom"}
 AUX_START = AUXILIARIES - {"not", "n't", "'s", "'re", "'m", "'ll", "'d", "'ve", "be", "been", "being", "done"}
 # 不規則變化（其餘用規則：-s、-es、-ed、-ing、去 e 加 ing）
@@ -80,7 +81,8 @@ def is_question(sentence):
 def check(sentence, words):
     """回傳 (ok, 缺少的確認詞, 多出來的非功能詞)。沒有疑問詞卻輸出問句時，extra 會包含 "<question>"。"""
     toks = tokens(sentence)
-    missing = [w for w in words if not (forms(w) & set(toks))]
+    # NO 可以由 no 或 not（縮寫展開後的 n't）滿足：I do not like apples. 保留了 NO 的意思（2026-09-28，依 dev 集結果的檢查程式變更）
+    missing = [w for w in words if not ((forms(w) | NEGATION.get(w.lower(), set())) & set(toks))]
     allowed = set().union(*(forms(w) for w in words)) | FUNCTION_WORDS
     extra = [t for t in toks if t not in allowed and t.split("'")[0] not in allowed]
     if is_question(sentence) and not (set(w.lower() for w in words) & WH_WORDS):
