@@ -123,7 +123,7 @@ def main():
     log = open(log_path, "a", newline="")
     logw = csv.writer(log)
     if new_log:
-        logw.writerow(["file", "gloss", "rep", "frames", "seconds", "fps", "hand_detect", "time"])
+        logw.writerow(["file", "gloss", "rep", "frames", "seconds", "fps", "hand_detect", "time", "camera"])
 
     # 每輪 30 詞打亂；種子由 signer + session 決定，順序存檔，中斷後重跑照同一順序
     order_path = out_dir / "order.csv"
@@ -167,7 +167,7 @@ def main():
                 kp = save_segment(stem, s)
                 det = s.hand_detect_rate()
                 logw.writerow([stem.name, gloss, rep, len(s), round(s.seconds(), 2), round(float(kp["fps"]), 1),
-                               round(det, 3), time.strftime("%F %T")])
+                               round(det, 3), time.strftime("%F %T"), a.camera])
                 log.flush()
                 print(f"saved {stem.name}: {len(s)} frames, {s.seconds():.1f}s, hand detected {det:.0%}")
                 last_saved = i
