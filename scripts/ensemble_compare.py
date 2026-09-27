@@ -54,7 +54,8 @@ def main():
         for a, b in [("機率平均", "GRU"), ("機率平均", "Transformer"), ("Transformer", "GRU")]:
             f = ((acc[a] - acc[b]) * 100).groupby(level=1).mean()
             k = int((f > 0).sum()); n = int((f != 0).sum())
-            verdict = "有差異" if max(k, n - k) == 5 else "沒有偵測到差異"  # 5 折全部同向才算
+            kk = max(k, n - k); side = a if f.mean() > 0 else b
+            verdict = f"{side} 穩定較好" if kk == 5 else f"{side} 多數折較好" if kk == 4 else "沒有一致的差異"
             rows.append(dict(vocab=vocab, kind="paired", model=f"{a} − {b}", folds5_better=k, folds5_mean=round(f.mean(), 2),
                              sign_test_p=round(sign_p(k, n), 3), verdict=verdict))
         if vocab == "demo30":

@@ -5,7 +5,7 @@
 - RF：沒有要選的超參數（沿用基線）；SVM：確定性，3 個 seed 用同一個結果。
 - 官方切分：深度模型的大小取「signer CV 內層驗證平均」較高者。
 配對比較：先看 15 組（5 折 × 3 seed，seed 彼此不獨立），再看 5 個獨立折（每折取 3 seed 平均）。
-判準（2026-09-27 改）：5 折全部較好才寫「有差異」，其餘寫「沒有偵測到差異」。
+措辭（2026-09-27 改）：5/5 折同向 =「穩定較好」、4/5 =「多數折較好」、其餘 =「沒有一致的差異」；都附平均差與幾折較好。
 輸出 outputs/final/compare_table.csv、compare_paired.csv，並印出摘要。
 """
 from pathlib import Path
@@ -70,7 +70,8 @@ def main():
         for a, b in PAIRS:
             d = (per_fold[(vocab, a)] - per_fold[(vocab, b)].reindex(per_fold[(vocab, a)].index)).dropna() * 100
             f = d.groupby(level="fold").mean()
-            verdict = "有差異" if max((f > 0).sum(), (f < 0).sum()) == 5 else "沒有偵測到差異"  # 5 折全部同向才算
+            k = max((f > 0).sum(), (f < 0).sum()); side = a if f.mean() > 0 else b
+            verdict = f"{side} 穩定較好" if k == 5 else f"{side} 多數折較好" if k == 4 else "沒有一致的差異"
             prs.append(dict(vocab=vocab, comparison=f"{a} − {b}", pairs15_better=int((d > 0).sum()), pairs15_worse=int((d < 0).sum()),
                             mean_diff=round(d.mean(), 2), sd_diff=round(d.std(), 2), folds5_better=int((f > 0).sum()),
                             folds5_mean=round(f.mean(), 2), verdict=verdict))
