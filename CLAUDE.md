@@ -7,7 +7,10 @@
 - 伺服器（cguhpc2，共用）：訓練與評估都在這裡。conda env `~/.conda/envs/aslcv`；GPU 一律 `CUDA_VISIBLE_DEVICES=0`（GPU 1 被別的服務佔用），長時間工作加 `nice`；
   用 GPU 前先看 `nvidia-smi`，有人在用就等。Ollama 在使用者帳號下手動 `ollama serve`，只聽 127.0.0.1，用完卸載模型（keep_alive 0）並關掉
 - 筆電（MacBook Air M1）：demo 用。**不是 git repo**，用 rsync 從伺服器同步（ssh 別名 `at`），不要用 `--delete`；mediapipe 固定 1.0.0
-- Claude Code 雲端環境：只有程式碼，**沒有 `data/`、`models/`、`outputs/`，也沒有 GPU**。只能改程式、跑單元測試（`python tests/test_sentence.py`）、寫文件；
+- cguhpc2 自架環境（Claude app 選 cguhpc2 的環境，runner 在 `~/claude-runner`）：session 在 `~/claude-runner/base/` 底下另外 clone 一份 repo；
+  啟動時 `scripts/cloud_setup.sh` 會把 `data/`、`models/pretrain`、`models/final`、`outputs/` 連結到 `/home/chuyi/cv_project` 的實際資料夾。
+  這些是**原始資料，不可刪改**；Python 用 `~/.conda/envs/aslcv/bin/python`。程式改動 commit 並 push 到 GitHub，伺服器那份再 `git pull`
+- Anthropic 雲端環境：只有程式碼，**沒有 `data/`、`models/`、`outputs/`，也沒有 GPU**。只能改程式、跑單元測試（`python tests/test_sentence.py`）、寫文件；
   需要資料或模型的事交給伺服器
 
 ## 不能違反的規則
