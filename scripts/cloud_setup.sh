@@ -15,7 +15,7 @@ if [ "$(cd "$DIR" && pwd -P)" = "$MAIN" ]; then
 fi
 
 if [ -d "$MAIN/data" ]; then
-  mkdir -p models
+  mkdir -p models .git/info  # runner 的 clone 沒有 .git/info/，排除規則要先建資料夾才寫得進去
   for p in data outputs models/pretrain models/final; do
     if [ ! -e "$p" ]; then ln -s "$MAIN/$p" "$p" && echo "cloud_setup: $p → $MAIN/$p"; fi
     # 連結本身不是資料夾，.gitignore 的 data/ 規則不會套用，另外在這份 clone 的 .git/info/exclude 排除
