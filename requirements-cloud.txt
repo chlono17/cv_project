@@ -1,0 +1,8 @@
+# Claude Code 雲端環境（claude.ai/code）用：只有程式碼、沒有 data/ 與 models/（授權不允許上傳），也沒有 GPU。
+# 用途：改程式、跑單元測試、寫文件；訓練與評估在伺服器上跑。版本與伺服器 requirements.txt 一致（torch 不裝：GPU 版裝不到、CPU 版很大且用不到）
+numpy==2.4.6
+pandas==3.0.6
+scikit-learn==1.9.1
+joblib==1.6.0
+opencc==1.4.2
+pytest
