@@ -4,6 +4,7 @@
 格點：C ∈ {0.1, 1, 10, 100}；gamma ∈ {0.1, 1, 10} × (1 / 特徵數)（標準化後 sklearn 的 'scale' 等於 1 / 特徵數）。
 SVM 是確定性的，不需要多個 seed。結果：outputs/final/svm_nested.csv
 """
+import os
 import itertools
 import sys
 from pathlib import Path
@@ -15,6 +16,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
 ROOT = Path(__file__).resolve().parents[1]
+OUTROOT = ROOT / os.environ.get("ASLCV_OUT", "outputs")  # 重跑時設 ASLCV_OUT 另存，不覆蓋原結果
 sys.path.insert(0, str(ROOT / "src"))
 from aslcv.data import DEMO30, load_dataset, official_split, signer_folds  # noqa: E402
 from aslcv.models import topk_acc  # noqa: E402
@@ -46,7 +48,7 @@ def main():
             t1, t3 = fit_score(X[tr], y[tr], X[te], y[te], C, g * base)
             rows.append(dict(vocab=vocab, split=split, fold=fold, C=C, gamma_x=g, inner_top1=grid[(C, g)], top1=t1, top3=t3))
             print(rows[-1], flush=True)
-    out = ROOT / "outputs/final/svm_nested.csv"; out.parent.mkdir(parents=True, exist_ok=True)
+    out = OUTROOT / "final/svm_nested.csv"; out.parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(rows).to_csv(out, index=False)
 
 

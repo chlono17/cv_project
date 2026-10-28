@@ -8,13 +8,15 @@
 措辭（2026-09-27 改）：5/5 折同向 =「穩定較好」、4/5 =「多數折較好」、其餘 =「沒有一致的差異」；都附平均差與幾折較好。
 輸出 outputs/final/compare_table.csv、compare_paired.csv，並印出摘要。
 """
+import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-A3 = ROOT / "outputs/ablation3d"
+OUTROOT = ROOT / os.environ.get("ASLCV_OUT", "outputs")  # 重跑時設 ASLCV_OUT 另存，不覆蓋原結果
+A3 = OUTROOT / "ablation3d"
 MODELS = {"GRU": "a2d", "GRU 不預訓練": "a2d_nopt", "Transformer": "a2d_tf"}
 PAIRS = [("Transformer", "GRU"), ("GRU", "GRU 不預訓練"), ("GRU 不預訓練", "RF"), ("GRU", "RF"), ("RF", "SVM")]
 
@@ -43,7 +45,7 @@ def main():
             rows.append(dict(vocab=vocab, model=name, top1=r.groupby("seed").top1.mean().mean() * 100,
                              top1_sd=r.groupby("seed").top1.mean().std() * 100, top3=r.top3.mean() * 100,
                              fit_s_per_fold=r.fit_s.mean(), picks=r.pick.value_counts().to_dict()))
-        rf = pd.read_csv(ROOT / "outputs/final/rfsvm.csv")
+        rf = pd.read_csv(OUTROOT / "final/rfsvm.csv")
         rf = rf[(rf.vocab == vocab) & (rf.model == "rf")]
         o = rf[rf.split == "outer"]
         per_fold[(vocab, "RF")] = o.set_index(["seed", "fold"]).top1
@@ -51,7 +53,7 @@ def main():
         rows.append(dict(vocab=vocab, model="RF", top1=o.groupby("seed").top1.mean().mean() * 100,
                          top1_sd=o.groupby("seed").top1.mean().std() * 100, top3=o.top3.mean() * 100,
                          fit_s_per_fold=o.fit_s.mean(), picks="-"))
-        sv = pd.read_csv(ROOT / "outputs/final/svm_nested.csv")
+        sv = pd.read_csv(OUTROOT / "final/svm_nested.csv")
         sv = sv[sv.vocab == vocab]
         o = sv[sv.split == "outer"]
         per_fold[(vocab, "SVM")] = pd.concat({s: o.set_index("fold").top1 for s in [0, 1, 2]}, names=["seed", "fold"])
@@ -62,7 +64,7 @@ def main():
     tab["official_top1"] = [official[(v, m)][0] for v, m in zip(tab.vocab, tab.model)]
     tab["official_sd"] = [official[(v, m)][1] for v, m in zip(tab.vocab, tab.model)]
     tab["official_size"] = [official[(v, m)][2] for v, m in zip(tab.vocab, tab.model)]
-    out = ROOT / "outputs/final"; tab.round(2).to_csv(out / "compare_table.csv", index=False)
+    out = OUTROOT / "final"; tab.round(2).to_csv(out / "compare_table.csv", index=False)
     print(tab.round(1).to_string(index=False))
 
     prs = []
