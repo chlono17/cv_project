@@ -5,6 +5,7 @@ ablation3d.py 只存了第一名；逐詞 top-3 與「GRU + Transformer 機率�
 輸出 outputs/final/probs/<vocab>_<net>_h<size>.npz：probs (seed, fold) → (n_test, C)、test 索引、詞表。
 """
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
+OUTROOT = ROOT / os.environ.get("ASLCV_OUT", "outputs")  # 重跑時設 ASLCV_OUT 另存，不覆蓋原結果
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 from ablation3d import FINETUNE, strict_ckpt  # noqa: E402
@@ -36,7 +38,7 @@ def main():
     folds = signer_folds(y, meta.signer_id.to_numpy(), seed=0)
     kw = dict(FINETUNE, lr=5e-4) if a.net == "transformer" else FINETUNE
     label = "a2d" if a.net == "gru" else "a2d_tf"
-    ref = pd.read_csv(ROOT / f"outputs/ablation3d/{a.vocab}_{label}.csv")
+    ref = pd.read_csv(OUTROOT / f"ablation3d/{a.vocab}_{label}.csv")
     ref = ref[(ref.split == "outer") & (ref.hidden == a.hidden)].set_index(["seed", "fold"]).top1
     out = {}
     for seed in [0, 1, 2]:
@@ -47,7 +49,7 @@ def main():
             flag = "" if abs(top1 - ref.loc[(seed, fold)]) < 1e-9 else f"  ≠ 原結果 {ref.loc[(seed, fold)]:.4f}"
             print(f"{a.vocab} {a.net} h{a.hidden} seed{seed} fold{fold}: top1={top1:.4f}{flag}", flush=True)
             out[f"p_s{seed}_f{fold}"] = p.astype(np.float32); out[f"te_f{fold}"] = te
-    d = ROOT / "outputs/final/probs"; d.mkdir(parents=True, exist_ok=True)
+    d = OUTROOT / "final/probs"; d.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(d / f"{a.vocab}_{a.net}_h{a.hidden}.npz", y=y, glosses=np.array(glosses),
                         video_id=meta.video_id.to_numpy(), **out)
 

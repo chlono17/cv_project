@@ -5,6 +5,7 @@
 5 折配對：每折取 3 seed 平均；雙尾符號檢定（5 折中變好的折數，二項分布 p=0.5）。
 輸出 outputs/final/ensemble_paired.csv、core_words.csv。
 """
+import os
 from math import comb
 from pathlib import Path
 
@@ -12,7 +13,8 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
-A3, PR = ROOT / "outputs/ablation3d", ROOT / "outputs/final/probs"
+OUTROOT = ROOT / os.environ.get("ASLCV_OUT", "outputs")  # 重跑時設 ASLCV_OUT 另存，不覆蓋原結果
+A3, PR = OUTROOT / "ablation3d", OUTROOT / "final/probs"
 CORE = ["want", "pizza", "what", "need", "doctor", "mother", "like", "who", "go", "school"]
 
 
@@ -65,7 +67,7 @@ def main():
                     x = r[r.gloss == w]["rank"]
                     core_rows.append(dict(model=m, gloss=w, videos=int(len(x) / 3), top1=round((x == 1).mean() * 100),
                                           top3=round((x <= 3).mean() * 100)))
-    out = ROOT / "outputs/final"
+    out = OUTROOT / "final"
     res = pd.DataFrame(rows); res.to_csv(out / "ensemble_paired.csv", index=False)
     core = pd.DataFrame(core_rows); core.to_csv(out / "core_words.csv", index=False)
     print(res.to_string(index=False))

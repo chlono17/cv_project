@@ -4,6 +4,7 @@ signer 5 折（fold seed 0，與其他實驗同一套切分）× 3 個 seed（SV
 另跑官方切分。沒有預訓練、沒有資料增強（與基線相同）。超參數沿用基線：RF 500 棵樹；SVM RBF、C=10。
 結果：outputs/final/rfsvm.csv（每列一折），外層 split 名稱與 ablation3d 相同（outer / official）。
 """
+import os
 import sys
 import time
 from pathlib import Path
@@ -11,12 +12,13 @@ from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
+OUTROOT = ROOT / os.environ.get("ASLCV_OUT", "outputs")  # 重跑時設 ASLCV_OUT 另存，不覆蓋原結果
 sys.path.insert(0, str(ROOT / "src"))
 from aslcv.data import DEMO30, load_dataset, official_split, signer_folds  # noqa: E402
 from aslcv.models import SkModel, topk_acc  # noqa: E402
 from aslcv.preprocess import FEATURE_SETS  # noqa: E402
 
-OUT = ROOT / "outputs/final/rfsvm.csv"
+OUT = OUTROOT / "final/rfsvm.csv"
 
 
 def main():

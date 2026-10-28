@@ -16,6 +16,7 @@
   python scripts/ablation3d.py --vocab demo30 --feat a --hidden 128 256 --official
   python scripts/ablation3d.py --summary
 """
+import os
 import argparse
 import sys
 import time
@@ -25,12 +26,13 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
+OUTROOT = ROOT / os.environ.get("ASLCV_OUT", "outputs")  # 重跑時設 ASLCV_OUT 另存，不覆蓋原結果
 sys.path.insert(0, str(ROOT / "src"))
 from aslcv.data import DEMO30, load_augmented, load_dataset, official_split, signer_folds  # noqa: E402
 from aslcv.models import TorchModel, topk_acc  # noqa: E402
 from aslcv.preprocess import FEATURE_SETS  # noqa: E402
 
-OUT = ROOT / "outputs/ablation3d"
+OUT = OUTROOT / "ablation3d"
 KEYS = ["vocab", "feat", "hidden", "seed", "fold", "split"]
 FINETUNE = dict(enc_lr_mult=0.3, epochs=100)
 PAIRS = [("want", "what"), ("tell", "who"), ("candy", "apple"), ("computer", "work"), ("man", "mother"),
