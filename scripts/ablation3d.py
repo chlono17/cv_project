@@ -39,18 +39,28 @@ PAIRS = [("want", "what"), ("tell", "who"), ("candy", "apple"), ("computer", "wo
          ("shirt", "thursday"), ("cool", "candy"), ("drink", "cow")]
 
 
-def _tag(feat, hidden, net):  # GRU 沿用舊命名；Transformer 用 tf<d_model>
-    return f"{feat}_h{hidden}e60" if net == "gru" else f"{feat}_tf{hidden}e60"
+NET_SUFFIX = {"gru": "", "transformer": "_tf", "lstm": "_lstm", "cnn": "_cnn"}  # 結果檔 feat 欄位的後綴
+FT_LR = {"transformer": 5e-4}  # 微調學習率；其餘沿用 TorchModel 預設 1e-3
+
+
+def _tag(feat, hidden, net):  # GRU 沿用舊命名；Transformer 用 tf<d_model>、LSTM lstm<H>、CNN cnn<H>
+    return f"{feat}_h{hidden}e60" if net == "gru" else f"{feat}{NET_SUFFIX[net]}{hidden}e60"
+
+
+def pretrain_ckpt(rel):
+    """預訓練檔：先找 $ASLCV_OUT/pretrain（新模型的比較另存在這裡），沒有再用 models/pretrain。"""
+    p = OUTROOT / "pretrain" / rel
+    return p if p.exists() else ROOT / "models/pretrain" / rel
 
 
 def strict_ckpt(feat, hidden, vocab, fold, net="gru"):
-    return ROOT / f"models/pretrain/strict_{_tag(feat, hidden, net)}/{vocab}_fold{fold}.pt"
+    return pretrain_ckpt(f"strict_{_tag(feat, hidden, net)}/{vocab}_fold{fold}.pt")
 
 
 def run(vocab, feat, hiddens, seeds, official, k_aug, net="gru", no_pretrain=False):
     cfg = FEATURE_SETS[feat]
-    # 結果檔的 feat 欄位：Transformer 加 _tf；不預訓練加 _nopt
-    label = (feat if net == "gru" else f"{feat}_tf") + ("_nopt" if no_pretrain else "")
+    # 結果檔的 feat 欄位：Transformer 加 _tf、LSTM 加 _lstm、CNN 加 _cnn；不預訓練加 _nopt
+    label = feat + NET_SUFFIX[net] + ("_nopt" if no_pretrain else "")
     OUT.mkdir(parents=True, exist_ok=True)
     csv, pcsv = OUT / f"{vocab}_{label}.csv", OUT / f"preds_{vocab}_{label}.csv"
     done = set(map(tuple, pd.read_csv(csv, dtype=str)[KEYS].values)) if csv.exists() else set()
@@ -67,7 +77,7 @@ def run(vocab, feat, hiddens, seeds, official, k_aug, net="gru", no_pretrain=Fal
         if no_pretrain:  # 從頭訓練：沿用改進實驗的設定（150 epoch、單一學習率），只指定模型大小
             m = TorchModel(len(glosses), seed, hidden=hidden, net=net).fit(X[tr], y[tr], Xa[tr])
         else:
-            kw = dict(FINETUNE, lr=5e-4) if net == "transformer" else FINETUNE
+            kw = dict(FINETUNE, lr=FT_LR[net]) if net in FT_LR else FINETUNE
             m = TorchModel(len(glosses), seed, init=str(init), **kw).fit(X[tr], y[tr], Xa[tr])
         s = m.scores(X[te])
         row = dict(zip(KEYS, key), n_train=len(tr), n_test=len(te), fit_s=round(time.time() - t, 1),
@@ -89,7 +99,7 @@ def run(vocab, feat, hiddens, seeds, official, k_aug, net="gru", no_pretrain=Fal
                 fit_eval(tr, te, init, hidden, seed, fold, "outer")
             if official:
                 tr, te = official_split(meta)
-                fit_eval(tr, te, ROOT / f"models/pretrain/rest_{_tag(feat, hidden, net)}.pt", hidden, seed, 0, "official")
+                fit_eval(tr, te, pretrain_ckpt(f"rest_{_tag(feat, hidden, net)}.pt"), hidden, seed, 0, "official")
 
 
 COMPARISONS = [  # (基準, 比較對象, 說明)
@@ -173,7 +183,7 @@ if __name__ == "__main__":
     ap.add_argument("--seeds", nargs="+", type=int, default=[0, 1, 2])
     ap.add_argument("--official", action="store_true")
     ap.add_argument("--k-aug", type=int, default=10)
-    ap.add_argument("--net", default="gru", choices=["gru", "transformer"])
+    ap.add_argument("--net", default="gru", choices=list(NET_SUFFIX))
     ap.add_argument("--no-pretrain", action="store_true", help="不預訓練、從頭訓練（分開模型與預訓練的貢獻）")
     ap.add_argument("--summary", action="store_true")
     ap.add_argument("--paired", action="store_true")

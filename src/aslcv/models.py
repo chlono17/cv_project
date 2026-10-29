@@ -1,4 +1,4 @@
-"""分類器：RF、SVM（攤平特徵）與雙向 GRU。介面統一為 fit(X, y) / scores(X) -> (N, C)。"""
+"""分類器：RF、SVM（攤平特徵）、雙向 GRU / LSTM、1D-CNN、Transformer。介面統一為 fit(X, y) / scores(X) -> (N, C)。"""
 import numpy as np
 import torch
 from sklearn.ensemble import RandomForestClassifier
@@ -64,7 +64,36 @@ class TransformerNet(nn.Module):
         return self.head(self.norm(self.enc(h))[:, 0])
 
 
-NETS = {"gru": GRUNet, "transformer": TransformerNet}
+class LSTMNet(GRUNet):
+    """與 GRUNet 完全相同（輸入層、雙向 2 層、平均 + 最大池化、分類層），只把 GRU 換成 LSTM。"""
+
+    def __init__(self, d_in, n_classes, hidden=128, layers=2, dropout=0.3):
+        super().__init__(d_in, n_classes, hidden, layers, dropout)
+        self.gru = nn.LSTM(hidden, hidden, layers, batch_first=True, bidirectional=True, dropout=dropout)
+
+
+class CNN1DNet(nn.Module):
+    """時間軸 1D 卷積（2026-10-29 事先固定、未調）：輸入層同 GRUNet，接 3 層 kernel 5 的卷積
+    （Conv1d → BatchNorm → GELU → Dropout，各層加殘差），感受野 13 幀（全長 32 幀），只看局部；
+    最後對整段做平均 + 最大池化，接分類層。"""
+
+    def __init__(self, d_in, n_classes, hidden=128, layers=3, dropout=0.3, kernel=5):
+        super().__init__()
+        self.inp = nn.Sequential(nn.Linear(d_in, hidden), nn.LayerNorm(hidden), nn.GELU(), nn.Dropout(dropout))
+        self.blocks = nn.ModuleList(
+            nn.Sequential(nn.Conv1d(hidden, hidden, kernel, padding=kernel // 2), nn.BatchNorm1d(hidden), nn.GELU(),
+                          nn.Dropout(dropout)) for _ in range(layers))
+        self.head = nn.Sequential(nn.Dropout(dropout), nn.Linear(2 * hidden, n_classes))
+
+    def forward(self, x):
+        h = self.inp(x).transpose(1, 2)  # (N, hidden, L)
+        for b in self.blocks:
+            h = h + b(h)
+        return self.head(torch.cat([h.mean(2), h.max(2).values], 1))
+
+
+NETS = {"gru": GRUNet, "transformer": TransformerNet, "lstm": LSTMNet, "cnn": CNN1DNet}
+DEFAULT_LAYERS = {"gru": 2, "lstm": 2, "cnn": 3, "transformer": 4}
 
 
 class TorchModel:
@@ -78,7 +107,7 @@ class TorchModel:
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.init, self.enc_lr_mult = init, enc_lr_mult
         self.net_kind = net
-        self.hidden, self.layers = hidden, layers if layers is not None else (4 if net == "transformer" else 2)
+        self.hidden, self.layers = hidden, layers if layers is not None else DEFAULT_LAYERS[net]
 
     def fit(self, X, y, X_aug=None):
         """X_aug: (N, k, L, D) 增強版本；有給時每個 batch 對每筆隨機選原版或其中一個增強版。"""
@@ -89,7 +118,7 @@ class TorchModel:
             arch = ckpt.get("arch", {})  # 較早的預訓練檔沒有記錄，即預設的 128 / 2
             self.net_kind = arch.get("net", "gru")
             self.hidden = arch.get("hidden", 128)
-            self.layers = arch.get("layers", 4 if self.net_kind == "transformer" else 2)
+            self.layers = arch.get("layers", DEFAULT_LAYERS[self.net_kind])
         else:
             self.mu = X.reshape(-1, X.shape[-1]).mean(0)
             self.sd = X.reshape(-1, X.shape[-1]).std(0) + 1e-6

@@ -79,8 +79,9 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--strict", action="store_true", help="每個詞彙 × 每一折排除測試比劃者，各預訓練一次")
     ap.add_argument("--hidden", type=int, default=128, help="GRU 每個方向的維度")
-    ap.add_argument("--layers", type=int, default=None, help="預設 GRU 2 層、Transformer 4 層")
-    ap.add_argument("--net", default="gru", choices=["gru", "transformer"])
+    ap.add_argument("--layers", type=int, default=None, help="預設 GRU / LSTM 2 層、CNN 3 層、Transformer 4 層")
+    ap.add_argument("--net", default="gru", choices=["gru", "transformer", "lstm", "cnn"])
+    ap.add_argument("--out-dir", default="models/pretrain", help="輸出資料夾（相對 repo 根目錄）；新模型的比較另存，不寫進 models/pretrain")
     ap.add_argument("--lr", type=float, default=2e-3)
     ap.add_argument("--feat", default="2d", choices=list(FEATURE_SETS), help="特徵組合（見 preprocess.FEATURE_SETS）")
     ap.add_argument("--tag", default="", help="--strict 時的輸出資料夾名稱：models/pretrain/strict_<tag>/")
@@ -96,7 +97,7 @@ def main():
           f"features {X.shape} + aug {Xa.shape} in {time.time() - t:.0f}s", flush=True)
 
     if not a.strict:
-        fit_and_save(X, Xa, m, np.arange(len(m)), ROOT / f"models/pretrain/{a.name}.pt", a)
+        fit_and_save(X, Xa, m, np.arange(len(m)), ROOT / a.out_dir / f"{a.name}.pt", a)
         return
     for vocab in ["all100", "demo30"]:
         # 與 improve_cv.py 完全相同的切分（同一個 load_dataset 與 fold seed 0）
@@ -105,7 +106,7 @@ def main():
             test_signers = set(meta100.signer_id.iloc[te])
             idx = np.flatnonzero(~m.signer_id.isin(test_signers).to_numpy())
             sub = f"strict_{a.tag}" if a.tag else "strict"
-            fit_and_save(X, Xa, m, idx, ROOT / f"models/pretrain/{sub}/{vocab}_fold{fold}.pt", a)
+            fit_and_save(X, Xa, m, idx, ROOT / a.out_dir / f"{sub}/{vocab}_fold{fold}.pt", a)
 
 
 if __name__ == "__main__":

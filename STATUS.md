@@ -900,3 +900,25 @@ dev 集 20 句；t0 = temperature 0 跑 1 次（demo 設定）；取樣 = 官方
 - 不含 WALK LATER（跟例句 LATER WALK DOG 相近）：qwen3.5:4b 改良 19/19、qwen3.8:27b 最好的一組 19/19，結論不變
 - qwen3.5:4b 用取樣參數時繁中較不穩（17/20/16），英文 3 次都 20；demo 用 temperature 0
 - 566c21e 規則第一個條件：差距 0 句（≤ 1）→ **成立**；第二個條件（MacBook Air 暖機後 ≤ 3 秒）待量
+
+## 模型比較：六種模型 × 預訓練（2026-10-29 12:59:49 CST 登記，在跑任何新模型之前；結果 `outputs/model_compare_20261029/`）
+
+只做 WLASL 資料集交叉驗證，**不改凍結的辨識系統、部署模型、webcam 資料**；結果只用來報告，不據此改 demo。
+
+- 模型：SVM、RF（沒有預訓練版：不是神經網路，沒有可搬的權重）；BiGRU、BiLSTM、1D-CNN、Transformer 各分「預訓練」「不預訓練」
+- 新增架構（事先固定、不調）：
+  - BiLSTM：與 BiGRU 完全相同（輸入層、雙向 2 層、平均 + 最大池化），只把 GRU 換成 LSTM
+  - 1D-CNN：輸入層同 BiGRU，時間軸 3 層卷積、kernel 5、BatchNorm + GELU + Dropout 0.3、各層殘差；感受野 13 幀（全長 32）；平均 + 最大池化
+  - 訓練參數沿用 BiGRU：預訓練 60 epoch、lr 2e-3；微調 100 epoch、lr 1e-3、encoder 0.3 倍；不預訓練 150 epoch、lr 1e-3
+- 參數量（100 詞分類層）：BiGRU 128／256 = 57.3 萬／212.8 萬；BiLSTM 73.8 萬／278.6 萬；1D-CNN 29.9 萬／109.0 萬；Transformer 84.1 萬／325.5 萬
+- 流程與原實驗相同：a2d 特徵、signer 5 折 × 3 seed、內層驗證選大小 128／256、官方切分另報；30 詞、100 詞
+- 預訓練：BiLSTM、1D-CNN 用 `scripts/pretrain.py` 新訓練（比劃者獨立版 + 官方切分用一般版），存在 `outputs/model_compare_20261029/pretrain/`，
+  不寫進 `models/pretrain/`；BiGRU、Transformer 沿用 `models/pretrain/` 既有的預訓練檔（微調全部重跑）。RF、SVM 也全部重跑
+- 配對比較（每折取 3 seed 平均，5 折；措辭同「分類器最終比較」：5/5 =「穩定較好」、4/5 =「多數折較好」、其餘 =「沒有一致的差異」）：
+  1. 預訓練 − 不預訓練：BiGRU、BiLSTM、1D-CNN、Transformer
+  2. 預訓練版：BiLSTM − BiGRU、1D-CNN − BiGRU、Transformer − BiGRU
+  3. 不預訓練版：BiLSTM − BiGRU、1D-CNN − BiGRU、Transformer − BiGRU；BiGRU 不預訓練 − RF；RF − SVM
+- 另報每折訓練秒數、CPU 推論延遲（batch 1、4 執行緒，共用伺服器，僅供相對比較）
+- 已知限制：a2d 特徵是用 GRU 選的（對 BiGRU 有利）；新架構未調參，只代表「同一組設定」下的比較；只有 5 折獨立，2~3 點以內的差距多半無法判斷
+- 程式：`scripts/run_model_compare.sh`（流程）、`scripts/model_compare.py`（彙整）、`scripts/model_size.py`（參數量、延遲）；
+  跑的程式碼另存一份在 `outputs/model_compare_20261029/code/`
