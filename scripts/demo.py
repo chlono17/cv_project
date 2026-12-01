@@ -3,15 +3,19 @@
   python scripts/demo.py                          # 一般模式：Enter 確認第 1 名，2 / 3 改選
   python scripts/demo.py --confirm strict         # 退路模式：每個詞都要按 1 / 2 / 3 明確選
   python scripts/demo.py --replay data/webcam/chuyi/sessionA   # 重播模式：空白鍵依序載入存好的 .npz（現場攝影機出問題時）
+  python scripts/demo.py --gestures               # 加上手勢操作（A1，src/aslcv/gesture.py）；鍵盤照常可用
 
 按鍵：空白 = 開始/結束比一個詞　Enter/1/2/3 = 確認　r = 前三名都不對，丟掉重比（畫面記一次）　d = 刪掉上一個詞
       s = 送出（LLM 造句）　c = 清空重來　q = 離開
 畫面：已確認的詞序列（改選過的詞標成橘色並加 *）、「第一名猜對 X / N」、重比次數、目前這個詞的前三名與機率、LLM 句子。
 LLM 只造句（src/aslcv/sentence.py，README §7.1 規則）；Ollama 連不到或兩次都不合規則時，直接顯示詞序列。
+手勢（--gestures，只在有攝影機時）：比詞的時候一律當手語；畫面有前三名時舉 1/2/3 根手指反白、比讚確認、搖手重比；
+      詞與詞之間雙手合掌 = 送出。詞的開始／結束仍用空白鍵。門檻見 STATUS.md「A1 手勢操作：事先登記」。
 錄製與 demo 共用 src/aslcv/live.py；送進 MediaPipe 的畫面不翻轉，只有預覽鏡像。
 """
 import argparse
 import sys
+import time
 from pathlib import Path
 
 import cv2
@@ -21,6 +25,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
+from aslcv.gesture import ControlState  # noqa: E402
 from aslcv.live import LiveCapture, Segment, draw_preview  # noqa: E402
 from aslcv.preprocess import preprocess  # noqa: E402
 from aslcv.sentence import make_sentence  # noqa: E402
@@ -35,10 +40,11 @@ class DemoState:
     def __init__(self, strict=False):
         self.strict, self.words, self.pending, self.sentence = strict, [], None, None
         self.redos = 0  # 前三名都不對、丟掉重比的次數
+        self.sel = None  # 手勢反白的候選（只用於顯示；確認時才算數）
 
     def set_pending(self, names, probs):
         self.pending = dict(names=list(names[:3]), probs=[float(p) for p in probs[:3]])
-        self.sentence = None
+        self.sentence, self.sel = None, None
 
     def confirm(self, k):
         """k = 0/1/2（第幾名）；一般模式 Enter 傳 None = 第 1 名；退路模式不接受 None。"""
@@ -46,14 +52,14 @@ class DemoState:
             return False
         k = 0 if k is None else k
         self.words.append(dict(word=self.pending["names"][k], rank=k + 1, top1=self.pending["names"][0]))
-        self.pending = None
+        self.pending, self.sel = None, None
         return True
 
     def redo(self):
         """前三名都不對：丟掉這個詞、記一次重比。"""
         if self.pending is None:
             return False
-        self.pending, self.redos = None, self.redos + 1
+        self.pending, self.redos, self.sel = None, self.redos + 1, None
         return True
 
     def top1_hits(self):
@@ -69,7 +75,17 @@ def predict(model, kp):
     return np.array(glosses)[order], p[order]
 
 
-def render(view, st, rec, llm_model):
+def send(st, llm_model):
+    """把確認好的詞序列送 LLM 造句。"""
+    words = [w["word"] for w in st.words]
+    try:
+        sent, _ = make_sentence(words, llm_model)
+    except OSError:  # Ollama 沒開或連不到
+        sent = None
+    st.sentence = sent or ("[LLM unavailable] " + " ".join(w.upper() for w in words))
+
+
+def render(view, st, rec, llm_model, gestures=False):
     h, w = view.shape[:2]
     ov = view.copy(); cv2.rectangle(ov, (0, h - 190), (w, h), (0, 0, 0), -1); view = cv2.addWeighted(ov, 0.55, view, 0.45, 0)
     x = 20
@@ -82,13 +98,22 @@ def render(view, st, rec, llm_model):
     cv2.putText(view, f"top-1 correct {hit}/{n}   re-signed {st.redos}" + ("   (* = changed by signer)" if hit < n else ""), (20, h - 115),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.6, (200, 200, 200), 1)
     if st.pending:
-        cand = "   ".join(f"{i + 1} {c.upper()} {p:.0%}" for i, (c, p) in enumerate(zip(st.pending["names"], st.pending["probs"])))
-        cv2.putText(view, cand, (20, h - 75), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
-        cv2.putText(view, "press 1/2/3" + ("" if st.strict else " or Enter") + " to confirm, r = none correct, sign again",
-                    (20, h - 45), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 1)
+        x = 20
+        for i, (c, p) in enumerate(zip(st.pending["names"], st.pending["probs"])):
+            txt = f"{i + 1} {c.upper()} {p:.0%}"
+            if st.sel == i:  # 手勢反白
+                tw = cv2.getTextSize(txt, cv2.FONT_HERSHEY_SIMPLEX, 0.8, 2)[0][0]
+                cv2.rectangle(view, (x - 6, h - 100), (x + tw + 6, h - 65), (0, 255, 255), 2)
+            cv2.putText(view, txt, (x, h - 75), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
+            x += cv2.getTextSize(txt + "   ", cv2.FONT_HERSHEY_SIMPLEX, 0.8, 2)[0][0]
+        hint = ("press 1/2/3" + ("" if st.strict else " or Enter") + " to confirm, r = none correct, sign again")
+        if gestures:
+            hint = "fingers 1/2/3 = pick, thumbs-up = confirm, wave = sign again   (" + hint + ")"
+        cv2.putText(view, hint, (20, h - 45), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 1)
     if st.sentence:
         cv2.putText(view, st.sentence, (20, h - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (120, 255, 120), 2)
-    status = "REC" if rec else ("confirm the word" if st.pending else "space = sign a word, s = make sentence")
+    status = "REC" if rec else ("confirm the word" if st.pending else "space = sign a word, s = make sentence"
+                                + (" (or palms together)" if gestures else ""))
     cv2.putText(view, f"{status}   [{'strict' if st.strict else 'normal'} mode, LLM {llm_model}]", (20, 35),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255) if rec else (0, 200, 0), 2)
     return view
@@ -101,12 +126,13 @@ def main():
     ap.add_argument("--llm-model", default="qwen2.5:7b", help="本機 Ollama 模型名稱")
     ap.add_argument("--replay", help="重播模式：依序載入這個資料夾裡的 .npz，不開攝影機")
     ap.add_argument("--camera", default="0")
+    ap.add_argument("--gestures", action="store_true", help="加上手勢操作（只在有攝影機時；鍵盤照常可用）")
     a = ap.parse_args()
     model = load_model(a.model)
     st = DemoState(strict=a.confirm == "strict")
     replay = sorted(Path(a.replay).glob("*.npz")) if a.replay else None
     cam = None if replay else LiveCapture(a.camera)
-    seg, blank = None, np.zeros((720, 1280, 3), np.uint8)
+    seg, blank, ctl = None, np.zeros((720, 1280, 3), np.uint8), None
     while True:
         if cam:
             got = cam.read()
@@ -116,9 +142,25 @@ def main():
             if seg is not None:
                 seg.add(frame, hands, score, pose, keep_frame=False)
             view = draw_preview(frame, hands)
+            if a.gestures:
+                now = time.monotonic()
+                if ctl is None:
+                    ctl = ControlState((frame.shape[1], frame.shape[0]), strict=st.strict)
+                mode = "sign" if seg is not None else "await" if st.pending else "idle"
+                if mode != ctl.mode:  # 鍵盤操作也會改變狀態，每幀同步
+                    ctl.set_mode(mode, now)
+                act = ctl.step(hands, now)
+                if act and act[0] == "select":
+                    st.sel = act[1]
+                elif act and act[0] == "confirm":
+                    st.confirm(act[1])
+                elif act and act[0] == "redo":
+                    st.redo()
+                elif act and act[0] == "send" and st.words:
+                    send(st, a.llm_model)
         else:
             view = blank.copy()
-        cv2.imshow(WIN, render(view, st, seg is not None, a.llm_model))
+        cv2.imshow(WIN, render(view, st, seg is not None, a.llm_model, gestures=bool(ctl)))
         key = cv2.waitKey(1) & 0xFF
         if key == ord(" ") and st.pending is None:
             if replay:  # 重播：直接載入下一段
@@ -141,12 +183,7 @@ def main():
         elif key == ord("c"):
             st = DemoState(strict=st.strict)
         elif key == ord("s") and st.words and st.pending is None:
-            words = [w["word"] for w in st.words]
-            try:
-                sent, _ = make_sentence(words, a.llm_model)
-            except OSError:  # Ollama 沒開或連不到
-                sent = None
-            st.sentence = sent or ("[LLM unavailable] " + " ".join(w.upper() for w in words))
+            send(st, a.llm_model)
         elif key == ord("q"):
             break
     if cam:
