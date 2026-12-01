@@ -1179,3 +1179,11 @@ dev 集 20 句；t0 = temperature 0 跑 1 次（demo 設定）；取樣 = 官方
 - 推論時間（伺服器 CPU 4 執行緒，每個詞）：只用 GRU 中位數 12.5 ms → 機率平均 18.6 ms（多約 6 ms）；筆電要另外量，但與 MediaPipe 每幀約 80 ms 相比很小
 - 無畫面整合測試：機率平均把 session A `want_1` 認成 WANT（與 webcam 評估記錄相同），只用 GRU 時是 WHAT（與舊 demo 相同）；不加任何旗標時行為不變
 - 意義：demo 從現在起與所有已報告的數字（webcam 最終測試、MS-ASL、自動切段）用同一種辨識設定；之前的 demo 只用 GRU（session B GRU 77.3 / 91.3）
+
+## 控制手勢錄製計畫（2026-12-02 登記，在錄製之前；步驟見 `docs/gesture_recording_guide.md`）
+
+- **G1 = dev**：6 種控制手勢 × 10 次（round 1~6 平常、7~8 離鏡頭遠一點、9~10 換手）+ 10 段日常動作（`idle`）；
+  可以看結果、調整手勢門檻，調整要記成事後變更並重跑 A1 誤觸率
+- **G2 = 測試**：手勢門檻定案之後才錄，只評估、不調整
+- 另外在筆電上用 `demo.py --gestures --auto-segment` 實際走 3 句 × 2 次，人工記錄有沒有走完、誤觸、認不出
+- 錄製工具沿用 `webcam_record.py`（`--words one two three thumb wave prayer` / `idle`、`--no-reference`），輸出 `data/webcam/chuyi/sessionG1/`
