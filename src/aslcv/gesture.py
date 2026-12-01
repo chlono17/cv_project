@@ -109,20 +109,23 @@ def frame_gesture(hands, size, use_up=True):
 class GestureTracker:
     """逐幀餵入 (hands, t秒)，回傳這一幀觸發的手勢（沒有就 None）。"""
 
-    def __init__(self, size, hold_s=HOLD_S, still=STILL, use_up=True):
-        self.size, self.hold_s, self.still, self.use_up = size, hold_s, still, use_up
+    def __init__(self, size, hold_s=HOLD_S, still=STILL, use_up=True, only=None):
+        """only = 只看這些手勢（其他一律當 NONE）；自動切段的辨識中只看 (PRAYER,)。"""
+        self.size, self.hold_s, self.still, self.use_up, self.only = size, hold_s, still, use_up, only
         self.run = []                 # 目前連續同一靜態手勢的 (t, 位置, 掌長)
         self.run_g = NONE
         self.hist = deque()           # 搖手用：(t, {slot: (手腕x, 掌長, 張開)})
         self.armed, self.none_since = True, None
 
     def reset(self):
-        self.__init__(self.size, self.hold_s, self.still, self.use_up)
+        self.__init__(self.size, self.hold_s, self.still, self.use_up, self.only)
 
     def update(self, hands, t):
         g, pos, pl = frame_gesture(hands, self.size, self.use_up)
+        if self.only is not None and g not in self.only:
+            g = NONE
         # 不應期：觸發後要 NONE 連續 REFRACT_S 秒才重新開放
-        wave_now = self._wave(hands, t)
+        wave_now = self._wave(hands, t) and (self.only is None or WAVE in self.only)
         if not self.armed:
             if g == NONE and not wave_now:
                 self.none_since = t if self.none_since is None else self.none_since
