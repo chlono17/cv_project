@@ -4,13 +4,16 @@
   python scripts/demo.py --confirm strict         # 退路模式：每個詞都要按 1 / 2 / 3 明確選
   python scripts/demo.py --replay data/webcam/chuyi/sessionA   # 重播模式：空白鍵依序載入存好的 .npz（現場攝影機出問題時）
   python scripts/demo.py --gestures               # 加上手勢操作（A1，src/aslcv/gesture.py）；鍵盤照常可用
+  python scripts/demo.py --gestures --auto-segment  # 再加自動切段（A1-2）：手舉起來開始、放下 0.6 秒結束，完全不用鍵盤
 
 按鍵：空白 = 開始/結束比一個詞　Enter/1/2/3 = 確認　r = 前三名都不對，丟掉重比（畫面記一次）　d = 刪掉上一個詞
       s = 送出（LLM 造句）　c = 清空重來　q = 離開
 畫面：已確認的詞序列（改選過的詞標成橘色並加 *）、「第一名猜對 X / N」、重比次數、目前這個詞的前三名與機率、LLM 句子。
 LLM 只造句（src/aslcv/sentence.py，README §7.1 規則）；Ollama 連不到或兩次都不合規則時，直接顯示詞序列。
 手勢（--gestures，只在有攝影機時）：比詞的時候一律當手語；畫面有前三名時舉 1/2/3 根手指反白、比讚確認、搖手重比；
-      詞與詞之間雙手合掌 = 送出。詞的開始／結束仍用空白鍵。門檻見 STATUS.md「A1 手勢操作：事先登記」。
+      詞與詞之間雙手合掌 = 送出。門檻見 STATUS.md「A1 手勢操作：事先登記」。
+自動切段（--auto-segment，只在有攝影機時）：閒置時手先放下，舉起來就開始錄一個詞、放下 0.6 秒就結束；錄的時候只看合掌
+      （合掌 = 丟掉這段並送出）。規則見 STATUS.md「A1-2 自動切段：事先登記」。空白鍵仍可用。
 錄製與 demo 共用 src/aslcv/live.py；送進 MediaPipe 的畫面不翻轉，只有預覽鏡像。
 """
 import argparse
@@ -26,7 +29,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 from aslcv.gesture import ControlState  # noqa: E402
+from aslcv.gesture import PRAYER, GestureTracker  # noqa: E402
 from aslcv.live import LiveCapture, Segment, draw_preview  # noqa: E402
+from aslcv.segment import AutoSegmenter, is_active  # noqa: E402
 from aslcv.preprocess import preprocess  # noqa: E402
 from aslcv.sentence import make_sentence  # noqa: E402
 from webcam_eval import load_model, softmax  # noqa: E402
@@ -127,12 +132,14 @@ def main():
     ap.add_argument("--replay", help="重播模式：依序載入這個資料夾裡的 .npz，不開攝影機")
     ap.add_argument("--camera", default="0")
     ap.add_argument("--gestures", action="store_true", help="加上手勢操作（只在有攝影機時；鍵盤照常可用）")
+    ap.add_argument("--auto-segment", action="store_true", help="自動切段：手舉起來開始、放下結束（只在有攝影機時）")
     a = ap.parse_args()
     model = load_model(a.model)
     st = DemoState(strict=a.confirm == "strict")
     replay = sorted(Path(a.replay).glob("*.npz")) if a.replay else None
     cam = None if replay else LiveCapture(a.camera)
     seg, blank, ctl = None, np.zeros((720, 1280, 3), np.uint8), None
+    auto, pray, was_idle = (AutoSegmenter() if a.auto_segment and cam else None), None, True
     while True:
         if cam:
             got = cam.read()
@@ -142,11 +149,31 @@ def main():
             if seg is not None:
                 seg.add(frame, hands, score, pose, keep_frame=False)
             view = draw_preview(frame, hands)
+            now = time.monotonic()
+            if auto:
+                idle = st.pending is None and seg is None
+                if idle and not was_idle:
+                    auto.reset()  # 剛確認／重比完：手要先放下才會開始下一個詞
+                was_idle = idle
+                if idle:
+                    ev = auto.update(is_active(hands), (hands, score, pose, now), now)
+                    if ev and ev[0] == "start":
+                        pray = GestureTracker((frame.shape[1], frame.shape[0]), only=(PRAYER,))
+                    elif ev and ev[0] == "end" and len(ev[1]) >= 5:
+                        h_, s_, p_, t_ = zip(*ev[1])
+                        kp = dict(hands=np.stack(h_), hand_score=np.stack(s_), pose=np.stack(p_),
+                                  fps=np.float32((len(t_) - 1) / max(t_[-1] - t_[0], 1e-6)),
+                                  size=np.array((frame.shape[1], frame.shape[0]), np.float32))
+                        st.set_pending(*predict(model, kp))
+                    if auto.recording() and pray.update(hands, now) == PRAYER:  # 錄的時候只看合掌
+                        auto.cancel()
+                        if st.words:
+                            send(st, a.llm_model)
             if a.gestures:
-                now = time.monotonic()
                 if ctl is None:
                     ctl = ControlState((frame.shape[1], frame.shape[0]), strict=st.strict)
-                mode = "sign" if seg is not None else "await" if st.pending else "idle"
+                rec = seg is not None or (auto is not None and auto.recording())
+                mode = "sign" if rec else "await" if st.pending else "idle"
                 if mode != ctl.mode:  # 鍵盤操作也會改變狀態，每幀同步
                     ctl.set_mode(mode, now)
                 act = ctl.step(hands, now)
@@ -160,14 +187,15 @@ def main():
                     send(st, a.llm_model)
         else:
             view = blank.copy()
-        cv2.imshow(WIN, render(view, st, seg is not None, a.llm_model, gestures=bool(ctl)))
+        cv2.imshow(WIN, render(view, st, seg is not None or bool(auto and auto.recording()), a.llm_model, gestures=bool(ctl)))
         key = cv2.waitKey(1) & 0xFF
         if key == ord(" ") and st.pending is None:
             if replay:  # 重播：直接載入下一段
                 if replay:
                     kp = dict(np.load(replay.pop(0))); st.set_pending(*predict(model, kp))
             elif seg is None:
-                seg = Segment()
+                if not (auto and auto.recording()):  # 自動切段正在錄：空白鍵不另開一段
+                    seg = Segment()
             else:
                 s, seg = seg, None
                 if len(s) >= 5:
