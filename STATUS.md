@@ -1171,3 +1171,11 @@ dev 集 20 句；t0 = temperature 0 跑 1 次（demo 設定）；取樣 = 官方
      整體要等於登記的 78.0% / 96.7%、76.7% / 94.0%。不同就停止、找原因，不改模型
   2. 伺服器 CPU 量每個詞的推論時間（只用 GRU vs 機率平均，各 300 段），只描述；筆電上的時間要另外量
   3. 無畫面整合測試（假攝影機，與 A1-2 相同做法）走完一句
+
+### 結果（2026-12-02，`scripts/demo_ensemble_check.py` → `outputs/demo_check/summary.txt`）
+
+- `demo.py` 預設改為 GRU + Transformer 機率平均（啟動時檢查 sha256，不同就停止；已用錯誤雜湊測過會停止）；`--model <檔案>` 為選用的單一模型
+- 逐段檢查通過：session A、B 各 **150/150 段前三名與機率完全相同**；top-1 / top-3 = 78.0 / 96.7、76.7 / 94.0，與登記相同
+- 推論時間（伺服器 CPU 4 執行緒，每個詞）：只用 GRU 中位數 12.5 ms → 機率平均 18.6 ms（多約 6 ms）；筆電要另外量，但與 MediaPipe 每幀約 80 ms 相比很小
+- 無畫面整合測試：機率平均把 session A `want_1` 認成 WANT（與 webcam 評估記錄相同），只用 GRU 時是 WHAT（與舊 demo 相同）；不加任何旗標時行為不變
+- 意義：demo 從現在起與所有已報告的數字（webcam 最終測試、MS-ASL、自動切段）用同一種辨識設定；之前的 demo 只用 GRU（session B GRU 77.3 / 91.3）
