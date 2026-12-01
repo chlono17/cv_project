@@ -1,6 +1,7 @@
 """即時 demo（筆電）：逐詞比劃 → 辨識前三名 → 比劃者確認 → LLM 造句。設計見 STATUS.md「Demo 設計」。
 
-  python scripts/demo.py                          # 一般模式：Enter 確認第 1 名，2 / 3 改選
+  python scripts/demo.py                          # 一般模式：Enter 確認第 1 名，2 / 3 改選（GRU + Transformer 機率平均）
+  python scripts/demo.py --model models/final/gru_demo30_a2d.pt   # 只用一個模型（備案、除錯）
   python scripts/demo.py --confirm strict         # 退路模式：每個詞都要按 1 / 2 / 3 明確選
   python scripts/demo.py --replay data/webcam/chuyi/sessionA   # 重播模式：空白鍵依序載入存好的 .npz（現場攝影機出問題時）
   python scripts/demo.py --gestures               # 加上手勢操作（A1，src/aslcv/gesture.py）；鍵盤照常可用
@@ -9,6 +10,8 @@
 按鍵：空白 = 開始/結束比一個詞　Enter/1/2/3 = 確認　r = 前三名都不對，丟掉重比（畫面記一次）　d = 刪掉上一個詞
       s = 送出（LLM 造句）　c = 清空重來　q = 離開
 畫面：已確認的詞序列（改選過的詞標成橘色並加 *）、「第一名猜對 X / N」、重比次數、目前這個詞的前三名與機率、LLM 句子。
+辨識：預設用凍結點的部署設定——GRU 與 Transformer 各自 softmax 後取平均（與 webcam_eval.py、msasl_eval.py 相同），
+      啟動時檢查兩個模型檔的 sha256 等於凍結點，不同就停止。見 STATUS.md「demo 改用機率平均：事先登記」。
 LLM 只造句（src/aslcv/sentence.py，README §7.1 規則）；Ollama 連不到或兩次都不合規則時，直接顯示詞序列。
 手勢（--gestures，只在有攝影機時）：比詞的時候一律當手語；畫面有前三名時舉 1/2/3 根手指反白、比讚確認、搖手重比；
       詞與詞之間雙手合掌 = 送出。門檻見 STATUS.md「A1 手勢操作：事先登記」。
@@ -34,7 +37,8 @@ from aslcv.live import LiveCapture, Segment, draw_preview  # noqa: E402
 from aslcv.segment import AutoSegmenter, is_active  # noqa: E402
 from aslcv.preprocess import preprocess  # noqa: E402
 from aslcv.sentence import make_sentence  # noqa: E402
-from webcam_eval import load_model, softmax  # noqa: E402
+from msasl_eval import FROZEN_SHA, sha256  # noqa: E402
+from webcam_eval import MODELS, load_model, softmax  # noqa: E402
 
 WIN = "ASL demo"
 
@@ -71,13 +75,28 @@ class DemoState:
         return sum(w["rank"] == 1 for w in self.words), len(self.words)
 
 
-def predict(model, kp):
-    net, cfg, mu, sd, glosses = model
-    x = preprocess(kp, cfg)
-    with torch.no_grad():
-        p = softmax(net(torch.tensor((x - mu) / sd, dtype=torch.float32)[None])[0].numpy())
+def load_models(path=None):
+    """不指定 path：凍結點的 GRU + Transformer（先檢查 sha256）；指定：只用那一個模型。"""
+    if path:
+        return {Path(path).stem: load_model(path)}
+    for name, rel in MODELS.items():
+        if not sha256(ROOT / rel).startswith(FROZEN_SHA[name]):
+            sys.exit(f"{rel} 的 sha256 與凍結點（{FROZEN_SHA[name]}…）不同，停止")
+    models = {name: load_model(ROOT / rel) for name, rel in MODELS.items()}
+    assert len({tuple(m[4]) for m in models.values()}) == 1, "各模型詞表需一致"
+    return models
+
+
+def predict(models, kp):
+    """各模型 softmax 後取平均（只有一個模型時就是它自己），回傳依機率排序的 (詞, 機率)。"""
+    probs = []
+    for net, cfg, mu, sd, _ in models.values():
+        x = preprocess(kp, cfg)
+        with torch.no_grad():
+            probs.append(softmax(net(torch.tensor((x - mu) / sd, dtype=torch.float32)[None])[0].numpy()))
+    p = np.mean(probs, 0)
     order = np.argsort(-p)
-    return np.array(glosses)[order], p[order]
+    return np.array(next(iter(models.values()))[4])[order], p[order]
 
 
 def send(st, llm_model):
@@ -90,7 +109,7 @@ def send(st, llm_model):
     st.sentence = sent or ("[LLM unavailable] " + " ".join(w.upper() for w in words))
 
 
-def render(view, st, rec, llm_model, gestures=False):
+def render(view, st, rec, llm_model, gestures=False, clf="GRU+Transformer avg"):
     h, w = view.shape[:2]
     ov = view.copy(); cv2.rectangle(ov, (0, h - 190), (w, h), (0, 0, 0), -1); view = cv2.addWeighted(ov, 0.55, view, 0.45, 0)
     x = 20
@@ -119,14 +138,14 @@ def render(view, st, rec, llm_model, gestures=False):
         cv2.putText(view, st.sentence, (20, h - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (120, 255, 120), 2)
     status = "REC" if rec else ("confirm the word" if st.pending else "space = sign a word, s = make sentence"
                                 + (" (or palms together)" if gestures else ""))
-    cv2.putText(view, f"{status}   [{'strict' if st.strict else 'normal'} mode, LLM {llm_model}]", (20, 35),
+    cv2.putText(view, f"{status}   [{'strict' if st.strict else 'normal'} mode, {clf}, LLM {llm_model}]", (20, 35),
                 cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 255) if rec else (0, 200, 0), 2)
     return view
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default=str(ROOT / "models/final/gru_demo30_a2d.pt"))
+    ap.add_argument("--model", help="只用這一個模型檔（備案、除錯）；預設 = 凍結點的 GRU + Transformer 機率平均")
     ap.add_argument("--confirm", default="normal", choices=["normal", "strict"])
     ap.add_argument("--llm-model", default="qwen2.5:7b", help="本機 Ollama 模型名稱")
     ap.add_argument("--replay", help="重播模式：依序載入這個資料夾裡的 .npz，不開攝影機")
@@ -134,7 +153,8 @@ def main():
     ap.add_argument("--gestures", action="store_true", help="加上手勢操作（只在有攝影機時；鍵盤照常可用）")
     ap.add_argument("--auto-segment", action="store_true", help="自動切段：手舉起來開始、放下結束（只在有攝影機時）")
     a = ap.parse_args()
-    model = load_model(a.model)
+    model = load_models(a.model)
+    clf = " + ".join(model) + (" avg" if len(model) > 1 else " only")
     st = DemoState(strict=a.confirm == "strict")
     replay = sorted(Path(a.replay).glob("*.npz")) if a.replay else None
     cam = None if replay else LiveCapture(a.camera)
@@ -187,7 +207,7 @@ def main():
                     send(st, a.llm_model)
         else:
             view = blank.copy()
-        cv2.imshow(WIN, render(view, st, seg is not None or bool(auto and auto.recording()), a.llm_model, gestures=bool(ctl)))
+        cv2.imshow(WIN, render(view, st, seg is not None or bool(auto and auto.recording()), a.llm_model, gestures=bool(ctl), clf=clf))
         key = cv2.waitKey(1) & 0xFF
         if key == ord(" ") and st.pending is None:
             if replay:  # 重播：直接載入下一段
