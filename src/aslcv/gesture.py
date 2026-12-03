@@ -1,0 +1,226 @@
+"""A1 手勢操作：從 MediaPipe 手部 21 點判斷控制手勢（規則與門檻見 STATUS.md「A1 手勢操作：事先登記」）。
+
+- frame_gesture(hands, size)：單幀靜態手勢 ONE / TWO / THREE / THUMB / PRAYER / NONE
+- GestureTracker：逐幀餵入，依「連續 0.5 秒穩定且手停住」或「1.5 秒內搖手」觸發，含不應期
+- ControlState：狀態機（辨識中不解讀；等待確認解讀 1/2/3/讚/搖手；閒置只解讀合掌）
+座標：hands 為 (2, 21, 3)，x、y 是影像正規化座標（畫面不翻轉），沒偵測到為 NaN；size = (寬, 高)。
+只用 2D，x × 寬、y × 高 校正長寬比；門檻都是掌長（手腕到中指根）的倍數。辨識系統不受影響。
+"""
+from collections import deque
+
+import numpy as np
+
+NONE, ONE, TWO, THREE, THUMB, PRAYER, WAVE = "none", "one", "two", "three", "thumb", "prayer", "wave"
+STATIC = (ONE, TWO, THREE, THUMB, PRAYER)
+
+# 事先登記的門檻（改動要記成事後變更）
+EXT, CURL = 1.5, 1.2            # 四指：指尖到手腕 / 指根到手腕
+THUMB_EXT, THUMB_IN = 0.8, 0.5  # 拇指尖到食指根，掌長倍數
+UP = 0.5                        # 指尖比指根高（掌長倍數）
+PRAYER_CENTER, PRAYER_TIP = 0.8, 0.6
+HOLD_S, STILL = 0.5, 0.6        # 穩定時間（秒）、手腕範圍上限（掌長倍數）
+WAVE_S, WAVE_DET, WAVE_OPEN, WAVE_AMP, WAVE_REV = 1.5, 0.8, 0.6, 0.5, 3
+REFRACT_S = 0.3
+SETTLE_S = 0.5                  # 進入可解讀的狀態後先等多久
+
+FINGERS = [(8, 5), (12, 9), (16, 13), (20, 17)]  # (指尖, 指根)：食、中、無名、小
+
+
+def to_px(hand, size):
+    return hand[:, :2] * np.asarray(size, np.float64)[None]
+
+
+def palm_len(p):
+    return float(np.linalg.norm(p[9] - p[0]))
+
+
+def finger_states(p):
+    """p = (21, 2) 像素座標。回傳四指狀態（1 伸直、0 彎曲、-1 不確定）與拇指狀態。"""
+    pl = palm_len(p)
+    fs = []
+    for tip, mcp in FINGERS:
+        r = np.linalg.norm(p[tip] - p[0]) / max(np.linalg.norm(p[mcp] - p[0]), 1e-6)
+        fs.append(1 if r >= EXT else 0 if r <= CURL else -1)
+    t = np.linalg.norm(p[4] - p[5]) / max(pl, 1e-6)
+    thumb = 1 if t >= THUMB_EXT else 0 if t <= THUMB_IN else -1
+    return fs, thumb
+
+
+def _up(p, idx, use_up=True):
+    if not use_up:
+        return True
+    pl = palm_len(p)
+    return all(p[mcp, 1] - p[tip, 1] >= UP * pl for tip, mcp in (FINGERS[i] for i in idx))
+
+
+def hand_gesture(p, use_up=True):
+    """單隻手的靜態手勢（不含 PRAYER）。use_up=False 只給敏感度分析用（拿掉「手指朝上」條件）。"""
+    if palm_len(p) < 1e-6:
+        return NONE
+    fs, thumb = finger_states(p)
+    if -1 in fs:
+        return NONE
+    ext = tuple(i for i, f in enumerate(fs) if f == 1)
+    if ext == (0,) and _up(p, ext, use_up):
+        return ONE
+    if ext == (0, 1) and _up(p, ext, use_up):
+        if thumb == 0:
+            return TWO
+        if thumb == 1:
+            return THREE  # ASL 的 3：拇指＋食＋中
+        return NONE
+    if ext == (0, 1, 2) and _up(p, ext, use_up):
+        return THREE
+    if ext == () and thumb == 1 and p[2, 1] - p[4, 1] >= UP * palm_len(p):
+        return THUMB
+    return NONE
+
+
+def n_extended(p):
+    return sum(f == 1 for f in finger_states(p)[0])
+
+
+def is_prayer(pa, pb):
+    pl = (palm_len(pa) + palm_len(pb)) / 2
+    if pl < 1e-6:
+        return False
+    ca, cb = pa[[0, 5, 9, 13, 17]].mean(0), pb[[0, 5, 9, 13, 17]].mean(0)
+    return (np.linalg.norm(ca - cb) <= PRAYER_CENTER * pl and np.linalg.norm(pa[12] - pb[12]) <= PRAYER_TIP * pl
+            and n_extended(pa) >= 3 and n_extended(pb) >= 3 and pa[12, 1] < pa[0, 1] and pb[12, 1] < pb[0, 1])
+
+
+def frame_gesture(hands, size, use_up=True):
+    """單幀手勢與「位置」（手勢那隻手的手腕，PRAYER 為兩手中點；用來判斷手有沒有停住）和掌長。"""
+    det = [s for s in (0, 1) if not np.isnan(hands[s, 0, 0])]
+    ps = {s: to_px(hands[s], size) for s in det}
+    if len(det) == 2 and is_prayer(ps[0], ps[1]):
+        return PRAYER, (ps[0][0] + ps[1][0]) / 2, (palm_len(ps[0]) + palm_len(ps[1])) / 2
+    found = {}
+    for s in det:
+        g = hand_gesture(ps[s], use_up)
+        if g != NONE:
+            found[s] = g
+    if len(set(found.values())) != 1:
+        return NONE, None, None
+    s = next(iter(found))
+    return found[s], ps[s][0], palm_len(ps[s])
+
+
+class GestureTracker:
+    """逐幀餵入 (hands, t秒)，回傳這一幀觸發的手勢（沒有就 None）。"""
+
+    def __init__(self, size, hold_s=HOLD_S, still=STILL, use_up=True, only=None):
+        """only = 只看這些手勢（其他一律當 NONE）；自動切段的辨識中只看 (PRAYER,)。"""
+        self.size, self.hold_s, self.still, self.use_up, self.only = size, hold_s, still, use_up, only
+        self.run = []                 # 目前連續同一靜態手勢的 (t, 位置, 掌長)
+        self.run_g = NONE
+        self.hist = deque()           # 搖手用：(t, {slot: (手腕x, 掌長, 張開)})
+        self.armed, self.none_since = True, None
+
+    def reset(self):
+        self.__init__(self.size, self.hold_s, self.still, self.use_up, self.only)
+
+    def update(self, hands, t):
+        g, pos, pl = frame_gesture(hands, self.size, self.use_up)
+        if self.only is not None and g not in self.only:
+            g = NONE
+        # 不應期：觸發後要 NONE 連續 REFRACT_S 秒才重新開放
+        wave_now = self._wave(hands, t) and (self.only is None or WAVE in self.only)
+        if not self.armed:
+            if g == NONE and not wave_now:
+                self.none_since = t if self.none_since is None else self.none_since
+                if t - self.none_since >= REFRACT_S:
+                    self.armed = True
+            else:
+                self.none_since = None
+            self.run, self.run_g = [], NONE
+            return None
+        if wave_now:
+            return self._fire(WAVE)
+        if g == NONE or g != self.run_g:
+            self.run, self.run_g = ([] if g == NONE else [(t, pos, pl)]), g
+            return None
+        self.run.append((t, pos, pl))
+        if self.run[-1][0] - self.run[0][0] >= self.hold_s:
+            xy = np.array([r[1] for r in self.run])
+            plm = float(np.median([r[2] for r in self.run]))
+            if self.still is None or (np.ptp(xy, 0) <= self.still * plm).all():
+                return self._fire(g)
+            self.run.pop(0)  # 還在動：視窗往前滑
+        return None
+
+    def _fire(self, g):
+        self.armed, self.none_since, self.run, self.run_g = False, None, [], NONE
+        self.hist.clear()
+        return g
+
+    def _wave(self, hands, t):
+        info = {}
+        for s in (0, 1):
+            if not np.isnan(hands[s, 0, 0]):
+                p = to_px(hands[s], self.size)
+                info[s] = (p[0, 0], palm_len(p), n_extended(p) >= 3)
+        self.hist.append((t, info))
+        while self.hist and t - self.hist[0][0] > WAVE_S:
+            self.hist.popleft()
+        if t - self.hist[0][0] < WAVE_S * 0.9:  # 視窗還沒滿
+            return False
+        n = len(self.hist)
+        for s in (0, 1):
+            rows = [h[s] for _, h in self.hist if s in h]
+            if len(rows) < WAVE_DET * n or sum(r[2] for r in rows) < WAVE_OPEN * len(rows):
+                continue
+            if count_reversals([r[0] for r in rows], WAVE_AMP * float(np.median([r[1] for r in rows]))) >= WAVE_REV:
+                return True
+        return False
+
+
+def count_reversals(xs, amp):
+    """方向反轉次數：每段擺動至少 amp 才算（遲滯，小抖動不算）。"""
+    if amp <= 0 or len(xs) < 3:
+        return 0
+    n, direction, lo, hi = 0, 0, xs[0], xs[0]
+    for x in xs[1:]:
+        lo, hi = min(lo, x), max(hi, x)
+        if direction == 0:  # 還沒決定方向：從起點量
+            if x - lo >= amp:
+                direction, lo, hi = 1, x, x
+            elif hi - x >= amp:
+                direction, lo, hi = -1, x, x
+        elif direction == 1:  # 往右：hi 是這段的最遠點
+            if hi - x >= amp:
+                n, direction, lo, hi = n + 1, -1, x, x
+        elif x - lo >= amp:  # 往左
+            n, direction, lo, hi = n + 1, 1, x, x
+    return n
+
+
+class ControlState:
+    """手勢操作的狀態機。mode：'sign'（辨識中）、'await'（等待確認）、'idle'（詞與詞之間）。
+    step() 回傳要執行的動作：('select', k)、('confirm', k)、('redo',)、('send',) 或 None。"""
+
+    def __init__(self, size, strict=False):
+        self.tracker, self.strict = GestureTracker(size), strict
+        self.mode, self.since, self.sel = "idle", 0.0, None
+
+    def set_mode(self, mode, t):
+        self.mode, self.since, self.sel = mode, t, None
+        self.tracker.reset()
+
+    def step(self, hands, t):
+        if self.mode == "sign" or t - self.since < SETTLE_S:
+            return None  # 辨識中一律當手語；剛切換狀態先讓手放下
+        g = self.tracker.update(hands, t)
+        if g is None:
+            return None
+        if self.mode == "await":
+            if g in (ONE, TWO, THREE):
+                self.sel = (ONE, TWO, THREE).index(g)
+                return ("select", self.sel)
+            if g == THUMB and (self.sel is not None or not self.strict):
+                return ("confirm", 0 if self.sel is None else self.sel)
+            if g == WAVE:
+                return ("redo",)
+        elif self.mode == "idle" and g == PRAYER:
+            return ("send",)
+        return None
