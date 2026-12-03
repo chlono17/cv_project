@@ -1,7 +1,7 @@
 # 筆電作業步驟：錄控制手勢（G1）、demo 實測（X7）、延遲與記憶體（X8）
 
 依據 STATUS.md 三節登記：「X3 控制手勢錄製計畫（G1）：修訂登記」「A1 擴充：一步／兩步確認、握拳、X1／X2／X5／X7／X8：事先登記」。
-本說明 2026-12-03 改版：鏡頭改成**筆電內建鏡頭 `--camera 0`**（舊版寫 `--camera 1`）、手勢 7 種 × 20 次、idle 另開 session `G1idle`、
+本說明 2026-12-03 改版：鏡頭用**筆電內建鏡頭 `--camera 1`**（G1 錄完後更正：登記時誤寫成 0）、手勢 7 種 × 20 次、idle 另開 session `G1idle`、
 demo 實測改成一步／兩步比較並自動記錄。
 
 大約 **1.5 小時**（推測）：準備 10 分鐘、錄手勢 35 分鐘、idle 5 分鐘、demo 實測 30 分鐘、延遲與記憶體 10 分鐘。
@@ -34,7 +34,7 @@ conda activate aslcv
 ```
 
 ```bash
-python scripts/webcam_record.py --self-check --camera 0
+python scripts/webcam_record.py --self-check --camera 1
 ```
 
 全部 `[OK]` 再往下。
@@ -48,7 +48,7 @@ python scripts/webcam_record.py --self-check --camera 0
 ## 1. 錄控制手勢 G1（7 種 × 20 次，約 35 分鐘）
 
 ```bash
-python scripts/webcam_record.py --signer chuyi --session G1 --words one two three thumb wave prayer fist --reps 20 --no-reference --camera 0
+python scripts/webcam_record.py --signer chuyi --session G1 --words one two three thumb wave prayer fist --reps 20 --no-reference --camera 1
 ```
 
 工具會把 7 種手勢每一輪打亂順序，畫面上方顯示 `round k/20`。每一段的做法：
@@ -87,7 +87,7 @@ python scripts/webcam_record.py --signer chuyi --session G1 --words one two thre
 用來量：等待確認時，比劃者的自然動作會不會被誤當成手勢。**一定要用另一個 session `G1idle`**（同一個 session 會沿用手勢的順序檔，錄不到 idle）。
 
 ```bash
-python scripts/webcam_record.py --signer chuyi --session G1idle --words idle --reps 10 --no-reference --camera 0
+python scripts/webcam_record.py --signer chuyi --session G1idle --words idle --reps 10 --no-reference --camera 1
 ```
 
 每段約 **5 秒**，手要在畫面裡（完全沒手的片段會被拒），每段做一種、不要做任何控制手勢：
@@ -139,11 +139,11 @@ bash scripts/sync_webcam_to_server.sh
 每次一個指令（`<N>` 是 01～20 的流水號；`<句子>` 換成要比的句子）：
 
 ```bash
-python scripts/demo.py --gestures --steps 1 --camera 0 --log outputs/x7/run<N>_step1.csv --target "<句子>"
+python scripts/demo.py --gestures --steps 1 --camera 1 --log outputs/x7/run<N>_step1.csv --target "<句子>"
 ```
 
 ```bash
-python scripts/demo.py --gestures --steps 2 --camera 0 --log outputs/x7/run<N>_step2.csv --target "<句子>"
+python scripts/demo.py --gestures --steps 2 --camera 1 --log outputs/x7/run<N>_step2.csv --target "<句子>"
 ```
 
 （有開握拳就在兩個指令都加 `--fist`。）每次比完、合掌送出後按 `q` 離開。順序照下表：
@@ -186,7 +186,7 @@ python scripts/bench_llm.py --model qwen3.5:4b --prompt improved --think off --d
 python scripts/bench_latency.py --video data/reference/want.mp4
 ```
 
-記憶體：開著 demo（另一個終端機執行 `python scripts/demo.py --gestures --camera 0`，Ollama 也載入 qwen3.5:4b）時，看前 10 名的記憶體用量：
+記憶體：開著 demo（另一個終端機執行 `python scripts/demo.py --gestures --camera 1`，Ollama 也載入 qwen3.5:4b）時，看前 10 名的記憶體用量：
 
 ```bash
 top -l 1 -o mem -n 10
