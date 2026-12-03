@@ -18,7 +18,7 @@ LLM 只造句（src/aslcv/sentence.py，README §7.1 規則）；Ollama 連不�
 手勢（--gestures，只在有攝影機時）：比詞的時候一律當手語；畫面有前三名時舉 1/2/3 根手指反白、比讚確認、搖手重比；
       詞與詞之間雙手合掌 = 送出。門檻見 STATUS.md「A1 手勢操作：事先登記」。
       --steps 1：手指直接確認第 1/2/3 名、讚 = 第 1 名（預設 2 = 上面的兩步）；--fist：詞與詞之間握拳 1 秒 = 刪除上一個詞
-      （自動切段時錄詞中也解讀）。畫面：按住進度圈、手指變色（伸直綠、彎曲灰、不確定黃）、右上角列出目前有效的手勢。
+      （自動切段時閒置一舉手就開始錄，看不到握拳；X2 結果錄詞中不解讀握拳，請用 d 鍵）。畫面：按住進度圈、手指變色（伸直綠、彎曲灰、不確定黃）、右上角列出目前有效的手勢。
       見 STATUS.md「A1 擴充：一步／兩步確認、握拳…：事先登記」。
 --log：每個事件寫一列 csv（時間、事件、狀態、內容、目前的詞序列），給 X7 量時間與錯詞；--target 是這次要比的句子。
 自動切段（--auto-segment，只在有攝影機時）：閒置時手先放下，舉起來就開始錄一個詞、放下 0.6 秒就結束；錄的時候只看合掌
@@ -230,7 +230,7 @@ def main():
     ap.add_argument("--gestures", action="store_true", help="加上手勢操作（只在有攝影機時；鍵盤照常可用）")
     ap.add_argument("--auto-segment", action="store_true", help="自動切段：手舉起來開始、放下結束（只在有攝影機時）")
     ap.add_argument("--steps", type=int, default=2, choices=[1, 2], help="手勢確認：2 = 手指反白、讚確認（預設）；1 = 手指直接確認")
-    ap.add_argument("--fist", action="store_true", help="詞與詞之間握拳 1 秒 = 刪除上一個詞（自動切段時錄詞中也解讀）")
+    ap.add_argument("--fist", action="store_true", help="詞與詞之間握拳 1 秒 = 刪除上一個詞（按鍵切段時有效）")
     ap.add_argument("--log", help="X7：事件記錄 csv 的路徑")
     ap.add_argument("--target", default="", help="X7：這次要比的句子（只寫進記錄）")
     a = ap.parse_args()
@@ -263,7 +263,7 @@ def main():
                 if idle:
                     ev = auto.update(is_active(hands), (hands, score, pose, now), now)
                     if ev and ev[0] == "start":
-                        pray = GestureTracker(size, only=(PRAYER, FIST) if a.fist else (PRAYER,), fist=a.fist)
+                        pray = GestureTracker(size, only=(PRAYER,))  # X2：握拳在錄詞中誤觸太多（A 2.67% > 2%），只看合掌
                         log("seg_start", "sign", "auto", st)
                     elif ev and ev[0] == "end" and len(ev[1]) >= 5:
                         h_, s_, p_, t_ = zip(*ev[1])
@@ -272,15 +272,12 @@ def main():
                                   size=np.array((frame.shape[1], frame.shape[0]), np.float32))
                         st.set_pending(*predict(model, kp))
                         log("pending", "await", top3(st), st)
-                    g = pray.update(hands, now) if auto.recording() else None  # 錄的時候只看合掌（加 --fist 時含握拳）
+                    g = pray.update(hands, now) if auto.recording() else None  # 錄的時候只看合掌
                     if g == PRAYER:
                         auto.cancel()
                         log("gesture", "sign", "prayer: segment dropped", st)
                         if st.words:
                             send(st, a.llm_model); log("send", "idle", st.sentence, st)
-                    elif g == FIST:
-                        auto.cancel()
-                        log("delete" if st.delete_last() else "gesture", "sign", "fist: segment dropped", st)
             rec = seg is not None or (auto is not None and auto.recording())
             mode = "sign" if rec else "await" if st.pending else "idle"
             if a.gestures:
@@ -303,7 +300,7 @@ def main():
                     log("delete", mode, "gesture", st)
                 pr = ctl.progress(now)
                 if pr is None and pray is not None and auto is not None and auto.recording():
-                    pr = pray.progress()  # 自動切段錄詞中：合掌／握拳的進度
+                    pr = pray.progress()  # 自動切段錄詞中：合掌的進度
                 view = draw_gestures(view, hands, size, ctl.valid(), pr, a.steps)
         else:
             view = blank.copy()
