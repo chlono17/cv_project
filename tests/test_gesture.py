@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from aslcv.gesture import (NONE, ONE, PRAYER, THREE, THUMB, TWO, WAVE, ControlState,  # noqa: E402
+from aslcv.gesture import (FIST, NONE, ONE, PRAYER, THREE, THUMB, TWO, WAVE, ControlState,  # noqa: E402
                            GestureTracker, count_reversals, frame_gesture, hand_gesture)
 
 SIZE = (1280, 720)
@@ -168,6 +168,58 @@ def test_control_state():
     assert actions(cs, [pray] * 40) == [("send",)]
     cs.set_mode("await", 0.0)
     assert actions(cs, [pray] * 40) == []
+
+
+
+def test_fist():
+    fist = hand_px(())
+    assert hand_gesture(fist) == NONE                      # 預設不判斷握拳（與 A1 相同）
+    assert hand_gesture(fist, fist=True) == FIST
+    assert hand_gesture(hand_px((), "out"), fist=True) == NONE  # 拇指伸出不算
+    assert hand_gesture(thumbs_up_px(), fist=True) == THUMB
+    assert hand_gesture(hand_px((0,)), fist=True) == ONE
+    # 等待確認時（fist=False）一隻手握拳不影響另一隻手的 1 根手指
+    assert frame_gesture(to_hands(fist, hand_px((0,)), at=((300, 400), (900, 400))), SIZE)[0] == ONE
+    f = to_hands(right=fist)
+    fired = run(GestureTracker(SIZE, fist=True), [f] * 40)
+    assert [g for _, g in fired] == [FIST] and 0.95 <= fired[0][0] <= 1.1, fired  # 要 1.0 秒
+    assert run(GestureTracker(SIZE, fist=True), [f] * 25) == []
+    assert run(GestureTracker(SIZE), [f] * 40) == []
+
+
+def test_one_step_and_fist_state():
+    one, two, empty = to_hands(right=hand_px((0,))), to_hands(right=hand_px((0, 1))), to_hands()
+    up, f = to_hands(right=thumbs_up_px()), to_hands(right=hand_px(()))
+
+    def actions(cs, frames, t0=0.0, fps=30.0):
+        return [a for i, h in enumerate(frames) if (a := cs.step(h, t0 + i / fps)) is not None]
+
+    cs = ControlState(SIZE, steps=1)
+    cs.set_mode("await", 0.0)
+    assert actions(cs, [empty] * 15 + [two] * 30) == [("confirm", 1)]  # 一步：手指直接確認
+    cs.set_mode("await", 0.0)
+    assert actions(cs, [up] * 40) == [("confirm", 0)]
+    strict = ControlState(SIZE, strict=True, steps=1)
+    strict.set_mode("await", 0.0)
+    assert actions(strict, [up] * 40) == []
+    strict.set_mode("await", 0.0)
+    assert actions(strict, [empty] * 15 + [one] * 30) == [("confirm", 0)]
+    # 握拳：只在閒置、且要開 fist
+    assert (lambda c: (c.set_mode("idle", 0.0), actions(c, [f] * 60))[1])(ControlState(SIZE)) == []
+    cf = ControlState(SIZE, fist=True)
+    cf.set_mode("idle", 0.0)
+    assert actions(cf, [f] * 60) == [("delete",)]
+    cf.set_mode("await", 0.0)
+    assert actions(cf, [f] * 60) == []
+    # 進度：等待確認時 1 根手指持續中
+    cs = ControlState(SIZE)
+    cs.set_mode("await", 0.0)
+    actions(cs, [empty] * 15 + [one] * 8)
+    g, frac, pos = cs.progress(23 / 30)
+    assert g == ONE and 0.3 < frac < 0.6, (g, frac)
+    cs.set_mode("idle", 0.0)
+    actions(cs, [empty] * 15 + [one] * 8)
+    assert cs.progress(23 / 30) is None  # 閒置時 1 根手指無效，不畫進度
 
 
 if __name__ == "__main__":
