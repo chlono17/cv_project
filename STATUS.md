@@ -1358,7 +1358,7 @@ bash scripts/sync_webcam_to_server.sh
 - 不論結果，demo 與 E5 正式評估以**筆電上的實際輸出**為準；E5 在哪一邊跑要在跑之前寫明
 - `demo.py` 預設 LLM 改 qwen3.5:4b（連同改良 prompt）要等這個核對成立才改；這是看過筆電輸出後加上的條件，照實註明
 
-### 比對結果與判分表（2026-12-03 16:2x，`bench_llm.py --compare … --judge docs/llm_air_judge.csv`）
+### 比對結果與判分表（2026-12-03 約 16:17，`bench_llm.py --compare … --judge docs/llm_air_judge.csv`）
 
 - 輸出完全相同 **15 / 20**；不同 5 句：WHO WANT PIZZA、WHAT DOG EAT、WALK LATER 只有繁中不同（英文相同）；NO LIKE APPLE、WORK LATER 英文與繁中都不同
   - NO LIKE APPLE：筆電 `No, I do not like apple.`／伺服器 `I do not like apples.`；WORK LATER：筆電 `I work later.`／伺服器 `I will work later.`
