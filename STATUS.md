@@ -1296,3 +1296,37 @@ bash scripts/sync_webcam_to_server.sh
 
 - 量：qwen3.5:4b 暖機後每句延遲（含重試，dev 集 20 句）、整套 demo 的記憶體、MediaPipe 幀率
 - **demo.py 預設 LLM 現在不改**（仍是 qwen2.5:7b）：566c21e 的規則還差「MacBook Air 暖機後 ≤ 3 秒」；X8 通過才改成 qwen3.5:4b，沒通過照 566c21e 的下一步
+
+### 程式與檢查（2026-12-03，commit `8c62046`，在跑 X1／X2 之前）
+
+- `src/aslcv/gesture.py`：`FIST`（只在 `fist=True` 時判斷，穩定 1.0 秒）、`ControlState(steps=1|2, fist=)`、進度 `progress()`、有效手勢 `valid()`
+- `scripts/demo.py`：`--steps 1|2`（預設 2）、`--fist`、`--log`／`--target`（X7 事件記錄）；畫面加進度圈、手指變色、右上角有效手勢說明；
+  `d` 鍵與握拳共用 `delete_last()`；**預設 LLM 沒改**（仍 qwen2.5:7b，等 X8）
+- `scripts/gesture_steps_trigger.py`：X1、X2；`docs/gesture_recording_guide.md` 改版（內建鏡頭、7 種 × 20、G1idle、X7 順序表、X8 指令）
+- 檢查：
+  - 舊的 `gesture_false_trigger.py` 用新程式重跑 webcam、MS-ASL、WLASL，`clips_*.csv` 與 12/1 的輸出**逐列相同**（A1 登記的結果不受影響）
+  - 單元測試 `test_gesture.py`（新增握拳、一步、進度 2 組，共 12 組）、`test_segment.py`、`test_sentence.py` 全過
+  - 無畫面整合測試（假攝影機、假時鐘；session A 的 want_1、pizza_1 關鍵點 + 合成手勢）：一步、兩步各走完「比詞 → 手指／讚確認 → 握拳刪除 → 合掌送出」，
+    事件記錄正確；兩段的前三名與機率和 `eval_chuyi_A.csv` 的機率平均列相同（want 0.43／what 0.30、candy 0.17／pizza 0.15）
+- 已知、未處理：demo.py 造句用的是現行 prompt（`make_sentence`），dev 集比較選出的是改良 prompt（`make_sentence_v2`）；X8 通過、改 qwen3.5:4b 時要一起改
+
+### X1／X2 結果（2026-12-03 16:04:24～16:04:59，`scripts/gesture_steps_trigger.py` → `outputs/gesture_steps/summary.txt`、`summary.csv`、`clips_*.csv`）
+
+偏悲觀上限（假設在等待確認時比手語）；Wilson 區間把片段當獨立，偏窄。
+
+| 資料 | 一步：加了詞 | 兩步：加了詞 | 搖手丟掉（兩種相同） | 握拳誤觸 |
+|---|---|---|---|---|
+| **webcam session A（決定用）** | 4.0% [1.9, 8.5]（6/150） | 1.3% [0.4, 4.7]（2/150） | 12.0% | 2.7% [1.0, 6.7]（4/150） |
+| MS-ASL 112 段／9 人 | **12.5%** [7.6, 19.9] | 0.0% [0, 3.3] | 12.5% | 0.9%（1/112） |
+| WLASL 11,880 段／78 人 | **6.6%** [6.2, 7.1] | 0.7% [0.6, 0.9] | 8.8% | 0.5%（59） |
+| webcam session B（只列出） | 3.3% | 0.7% | 9.3% | 4.0% |
+
+- **X1 條件 1：成立**（session A 一步 − 兩步 = 2.67 個百分點 < 5）；條件 2 等 X7
+  - 照實註明：在其他比劃者上差距較大（MS-ASL 12.5 個百分點、WLASL 5.9 個百分點），一步在「換人」時加錯詞的風險明顯較高；依登記只用 session A 決定，這點只描述、報告時要寫
+  - 一步加了詞最多的詞：session A deaf 3/5、help 2/5；MS-ASL deaf 5/6
+- **X2 握拳**（A 2.67%、MS-ASL 0.89%、WLASL 0.50%）：
+  - 閒置（按鍵切段）可以用（都 ≤ 5%）：**是**
+  - 自動切段錄詞中可以用（都 ≤ 2%）：**否**（session A 2.67% 超過）→ 自動切段時不用握拳，只用鍵盤 `d`
+  - 誤觸最多的詞：session A yes 2/5（YES 本身就是握拳）、doctor、work 各 1/5
+  - 要不要正式採用握拳由使用者決定；X7 依此決定兩種模式都開或都關
+- `demo.py` 現在 `--fist --auto-segment` 一起用時，錄詞中仍會解讀握拳；依上面結果這個組合不用於 demo（之後改程式時讓兩者同時開啟時錄詞中不解讀握拳）
