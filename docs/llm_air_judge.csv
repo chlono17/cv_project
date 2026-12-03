@@ -1,0 +1,21 @@
+sequence,air_en,air_zh_tw,server_en,server_zh_tw,en_same,zh_same,server_meaning,server_grammar,server_zh_ok,meaning,grammar,zh_ok,note
+WANT PIZZA,I want pizza.,我想要披薩。,I want pizza.,我想要披薩。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
+WHAT WANT,What do you want?,你想要什麼？,What do you want?,你想要什麼？,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
+WANT COMPUTER,I want a computer.,我想要一台電腦。,I want a computer.,我想要一台電腦。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
+MOTHER LIKE PIZZA,My mother likes pizza.,我媽媽喜歡披薩。,My mother likes pizza.,我媽媽喜歡披薩。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
+WHO GO SCHOOL,Who goes to school?,誰去學校？,Who goes to school?,誰去學校？,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
+WANT APPLE,I want an apple.,我想要一個蘋果。,I want an apple.,我想要一個蘋果。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
+LIKE SCHOOL,I like school.,我喜歡學校。,I like school.,我喜歡學校。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
+WHAT NEED,What do you need?,你需要什麼？,What do you need?,你需要什麼？,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
+WHO WANT PIZZA,Who wants pizza?,誰想要披薩？,Who wants pizza?,誰想吃披薩？,1,0,1,1,1,1,1,,
+WHAT DOG EAT,What does the dog eat?,那個狗狗吃什麼？,What does the dog eat?,狗狗吃什麼？,1,0,1,1,1,1,1,,
+MOTHER WORK,My mother works.,我媽媽工作。,My mother works.,我媽媽工作。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
+MAN WANT DRINK,The man wants to drink.,那個男人想喝。,The man wants to drink.,那個男人想喝。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
+FAMILY EAT PIZZA,The family eats pizza.,家人吃披薩。,The family eats pizza.,家人吃披薩。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
+WALK LATER,I will walk later.,我後來會走路。,I will walk later.,我稍後會走路。,1,0,1,1,1,1,1,,
+NO LIKE APPLE,"No, I do not like apple.",不，我不喜歡蘋果。,I do not like apples.,我不喜歡蘋果。,0,0,1,1,1,,,,
+YES GO SCHOOL,"Yes, I go to school.",是的，我去學校。,"Yes, I go to school.",是的，我去學校。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
+WORK LATER,I work later.,我後來工作。,I will work later.,我稍後會工作。,0,0,1,1,1,,,,
+LATER TELL MAN,I will tell the man later.,我稍後會告訴那個男人。,I will tell the man later.,我稍後會告訴那個男人。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
+DOG WANT WHAT,What does the dog want?,狗狗想要什麼？,What does the dog want?,狗狗想要什麼？,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
+BASKETBALL PLAY WHO,Who plays basketball?,誰打籃球？,Who plays basketball?,誰打籃球？,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分

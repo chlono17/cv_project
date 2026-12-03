@@ -1357,3 +1357,12 @@ bash scripts/sync_webcam_to_server.sh
 - 判定：筆電的「意思對」句數代入 566c21e 第一個條件，**≥ 19 句**（與 qwen3.8:27b 最好的 20 句差 ≤ 1）→ 成立；不到 19 句 → 照 566c21e 的下一步（先試 qwen3.5:9b）
 - 不論結果，demo 與 E5 正式評估以**筆電上的實際輸出**為準；E5 在哪一邊跑要在跑之前寫明
 - `demo.py` 預設 LLM 改 qwen3.5:4b（連同改良 prompt）要等這個核對成立才改；這是看過筆電輸出後加上的條件，照實註明
+
+### 比對結果與判分表（2026-12-03 16:2x，`bench_llm.py --compare … --judge docs/llm_air_judge.csv`）
+
+- 輸出完全相同 **15 / 20**；不同 5 句：WHO WANT PIZZA、WHAT DOG EAT、WALK LATER 只有繁中不同（英文相同）；NO LIKE APPLE、WORK LATER 英文與繁中都不同
+  - NO LIKE APPLE：筆電 `No, I do not like apple.`／伺服器 `I do not like apples.`；WORK LATER：筆電 `I work later.`／伺服器 `I will work later.`
+- 規則細節的修正（看過上面的差異清單後、任何判分之前）：登記寫「en 與 zh_tw 都相同才沿用」，改成**逐欄沿用**——與 9/28 相同，意思、文法只看英文，繁中只看 zh_tw；
+  英文相同 → 意思、文法沿用 9/28，zh_tw 相同 → 繁中沿用。所以 WALK LATER 的「意思對」沿用 9/28（英文相同），「我後來會走路」只影響繁中
+- 判分表 `docs/llm_air_judge.csv`：待組員判 **7 欄**（NO LIKE APPLE、WORK LATER 的意思與文法；5 句的繁中）
+- 照實註明：沿用的意思對有 18 句，判定門檻是 ≥ 19，**結果取決於 NO LIKE APPLE、WORK LATER 兩句的判分**；判分的組員會知道這一點，判分理由要寫清楚
