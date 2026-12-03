@@ -1187,3 +1187,44 @@ dev 集 20 句；t0 = temperature 0 跑 1 次（demo 設定）；取樣 = 官方
 - **G2 = 測試**：手勢門檻定案之後才錄，只評估、不調整
 - 另外在筆電上用 `demo.py --gestures --auto-segment` 實際走 3 句 × 2 次，人工記錄有沒有走完、誤觸、認不出
 - 錄製工具沿用 `webcam_record.py`（`--words one two three thumb wave prayer` / `idle`、`--no-reference`），輸出 `data/webcam/chuyi/sessionG1/`
+
+## X3 控制手勢錄製計畫（G1）：修訂登記（2026-12-03；登記時間以本節的 commit 時間為準，在錄製 G1 之前）
+
+取代上一節「控制手勢錄製計畫（2026-12-02）」中 G1 的鏡頭、手勢種類、次數與每輪條件；資料角色不變。G1 尚未錄製，沒有看過任何手勢資料，所以這是錄製前的計畫變更，不是看結果後的變更。
+
+- **鏡頭：筆電內建鏡頭 `--camera 0`**（不是 session B 用的 1 號）。G1、G2、X7 demo 實測全部用這顆
+  - 偏離 `docs/gesture_recording_guide.md`（寫 `--camera 1`）。原因：demo 現場用內建鏡頭，手勢門檻要用 demo 的鏡頭調
+  - 錄製說明本次沒有改（之後第二階段一起更新）；**這次錄 G1 以本節的指令為準**
+- **手勢：one two three thumb wave prayer fist，7 種 × 20 次**（session G1）
+  - fist（握拳：五指都彎、拇指收起）先錄起來；要不要真的加「握拳刪除上一個詞」之後再決定，不加就不使用這些片段
+- **每輪條件**（畫面上方的 `round k/20`）：
+  - round 1~12：平常的位置與慣用手
+  - round 13~16：往後坐 30~50 公分（離鏡頭遠一點）
+  - round 17~20：換另一隻手（prayer 照常雙手）
+- **日常動作 idle：10 段**，動作清單照 `docs/gesture_recording_guide.md` 第 2 節
+  - 放在**另一個 session `G1idle`**：`webcam_record.py` 的順序檔 `order.csv` 是每個 session 資料夾一份，第一次執行時就固定了詞表，
+    同一個 session 第二次用 `--words idle` 會沿用手勢的順序檔、錄不到 idle（舊說明也有這個問題）。G1idle 的角色與 G1 相同（dev）
+- **角色不變**：G1（含 G1idle）= dev，可以看結果、調門檻，調了要記成事後變更並重跑誤觸率；G2 = 測試，門檻定案後才錄，只評估、不調整
+- 錄之前先確認筆電上**沒有** `data/webcam/chuyi/sessionG1/`（若有舊的 `order.csv`，會沿用舊的 6 種 × 10 次順序）
+
+指令（筆電；其餘做法照錄製說明：手先放下 → 空白鍵開始 → 做手勢停住約 1.5 秒（搖手左右揮約 2 秒；握拳停住約 2 秒）→ 手放下 → 空白鍵結束）：
+
+```bash
+python scripts/webcam_record.py --signer chuyi --session G1 --words one two three thumb wave prayer fist --reps 20 --no-reference --camera 0
+```
+
+```bash
+python scripts/webcam_record.py --signer chuyi --session G1idle --words idle --reps 10 --no-reference --camera 0
+```
+
+```bash
+python scripts/extract_webcam_local.py --signer chuyi --session G1
+```
+
+```bash
+python scripts/extract_webcam_local.py --signer chuyi --session G1idle
+```
+
+```bash
+bash scripts/sync_webcam_to_server.sh
+```
