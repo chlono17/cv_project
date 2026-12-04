@@ -1382,6 +1382,21 @@ bash scripts/sync_webcam_to_server.sh
 - **566c21e 第一個條件：20 ≥ 19 → 成立**；第二個條件（暖機後 ≤ 3 秒）X8 已成立 → 下一步 S2：`demo.py` 預設 LLM 改 qwen3.5:4b（連同改良 prompt）
 - 繁中兩句錯都是「後來」被當成「稍後」用，demo 時繁中翻譯可能出現這種時態錯誤
 
+### S2：demo 預設 LLM 改成 qwen3.5:4b + 改良 prompt（2026-12-04 約 14:10）
+
+- 依據：566c21e 兩個條件都成立（上面的判分結果、X8 延遲）；照登記的下一步改，沒有另訂規則
+- `scripts/demo.py`：`--llm-model` 預設 `qwen3.5:4b`，新增 `--prompt`（預設 `improved` = `make_sentence_v2`）；
+  設定與判分時相同：thinking 關、temperature 0、seed 0、num_ctx 2048（= `bench_llm.py --think off`）
+  - 備案：`--llm-model qwen2.5:7b --prompt current`（舊的部署設定，只出英文）
+  - 畫面英文下面加一行繁中，同時印在終端機；英文沒通過 §7.1 檢查（退回詞序列）時不顯示繁中。
+    中文直接用 `cv2.putText`：OpenCV 5 的執行檔內建 WenQuanYi Micro Hei 字型（伺服器系統上沒有這個字型檔，畫得出來）
+  - `--log` 的 meta 多記 `prompt`
+- 伺服器核對（Ollama 0.34.4，GPU 0，用完卸載並關閉）：用 demo 的 `send()` 跑 dev 集 20 句（dev 集可用，不是評估集），
+  英文與繁中跟 9/28 伺服器 t0（`runs.csv`）**20 / 20 一字不差** → demo 確實用的是判過分的設定；暖機後每句 0.34～0.48 秒
+  - Ollama 關掉時顯示 `[LLM unavailable] WANT`，不顯示繁中；`--prompt current` 也跑得通
+  - 截圖檢查畫面：英文、繁中兩行都完整顯示
+- 沒驗證的：筆電上的 webcam 實際操作（伺服器沒有攝影機、OpenCV 是 headless）；筆電的 opencv-python 5.0.0.93 預期也內建同一個字型，要在筆電確認繁中顯示正常
+
 ### G1 錄製紀錄（使用者回報，2026-12-03）
 
 - 7 種 × 20 = 140 段，16:16～16:23 錄製（晚於 X3 修訂登記 15:57:13 與 A1 擴充登記 15:59:23）；內建鏡頭 `--camera 1`

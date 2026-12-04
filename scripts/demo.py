@@ -8,6 +8,7 @@
   python scripts/demo.py --gestures --auto-segment  # 再加自動切段（A1-2）：手舉起來開始、放下 0.6 秒結束，完全不用鍵盤
   python scripts/demo.py --gestures --steps 1 --fist  # 一步確認（手指直接確認）＋握拳刪除上一個詞（A1 擴充）
   python scripts/demo.py --gestures --log outputs/x7/run01.csv --target "WANT PIZZA"   # X7：自動記錄事件
+  python scripts/demo.py --llm-model qwen2.5:7b --prompt current   # LLM 備案：舊的部署設定（只出英文）
 
 按鍵：空白 = 開始/結束比一個詞　Enter/1/2/3 = 確認　r = 前三名都不對，丟掉重比（畫面記一次）　d = 刪掉上一個詞
       s = 送出（LLM 造句）　c = 清空重來　q = 離開
@@ -15,6 +16,9 @@
 辨識：預設用凍結點的部署設定——GRU 與 Transformer 各自 softmax 後取平均（與 webcam_eval.py、msasl_eval.py 相同），
       啟動時檢查兩個模型檔的 sha256 等於凍結點，不同就停止。見 STATUS.md「demo 改用機率平均：事先登記」。
 LLM 只造句（src/aslcv/sentence.py，README §7.1 規則）；Ollama 連不到或兩次都不合規則時，直接顯示詞序列。
+      預設 qwen3.5:4b + 改良 prompt（make_sentence_v2，英文 + 繁中），thinking 關、temperature 0、seed 0、num_ctx 2048，
+      與判過分的設定相同（bench_llm.py --think off；STATUS.md「X8」與 566c21e 的規則）。繁中直接用 cv2.putText
+      （OpenCV 5 內建中文字型 WenQuanYi Micro Hei），同時印在終端機。
 手勢（--gestures，只在有攝影機時）：比詞的時候一律當手語；畫面有前三名時舉 1/2/3 根手指反白、比讚確認、搖手重比；
       詞與詞之間雙手合掌 = 送出。門檻見 STATUS.md「A1 手勢操作：事先登記」。
       --steps 1：手指直接確認第 1/2/3 名、讚 = 第 1 名（預設 2 = 上面的兩步）；--fist：詞與詞之間握拳 1 秒 = 刪除上一個詞
@@ -43,7 +47,7 @@ from aslcv.gesture import FIST, ONE, PRAYER, THREE, THUMB, TWO, WAVE, GestureTra
 from aslcv.live import LiveCapture, Segment, draw_preview  # noqa: E402
 from aslcv.segment import AutoSegmenter, is_active  # noqa: E402
 from aslcv.preprocess import preprocess  # noqa: E402
-from aslcv.sentence import make_sentence  # noqa: E402
+from aslcv.sentence import make_sentence, make_sentence_v2  # noqa: E402
 from msasl_eval import FROZEN_SHA, sha256  # noqa: E402
 from webcam_eval import MODELS, load_model, softmax  # noqa: E402
 
@@ -75,7 +79,7 @@ class EventLog:
 
 
 def meaning(g, steps):
-    """畫面上的手勢說明（英文；OpenCV 的字型不支援中文）。"""
+    """畫面上的手勢說明（英文）。"""
     k = {ONE: 1, TWO: 2, THREE: 3}.get(g)
     if k:
         return f"{k} finger{'s' if k > 1 else ''} = " + (f"confirm #{k}" if steps == 1 else f"pick #{k}")
@@ -112,13 +116,13 @@ class DemoState:
     """與畫面無關的狀態（方便在沒有螢幕的環境測試）。"""
 
     def __init__(self, strict=False):
-        self.strict, self.words, self.pending, self.sentence = strict, [], None, None
+        self.strict, self.words, self.pending, self.sentence, self.zh = strict, [], None, None, None
         self.redos = 0  # 前三名都不對、丟掉重比的次數
         self.sel = None  # 手勢反白的候選（只用於顯示；確認時才算數）
 
     def set_pending(self, names, probs):
         self.pending = dict(names=list(names[:3]), probs=[float(p) for p in probs[:3]])
-        self.sentence, self.sel = None, None
+        self.sentence, self.zh, self.sel = None, None, None
 
     def confirm(self, k):
         """k = 0/1/2（第幾名）；一般模式 Enter 傳 None = 第 1 名；退路模式不接受 None。"""
@@ -175,14 +179,21 @@ def top3(st):
     return " | ".join(f"{c} {p:.2f}" for c, p in zip(st.pending["names"], st.pending["probs"]))
 
 
-def send(st, llm_model):
-    """把確認好的詞序列送 LLM 造句。"""
+def send(st, llm_model, prompt="improved"):
+    """把確認好的詞序列送 LLM 造句。improved = 判過分的設定（見檔頭）；current = 舊的部署設定。"""
     words = [w["word"] for w in st.words]
+    zh = None
     try:
-        sent, _ = make_sentence(words, llm_model)
+        if prompt == "improved":
+            sent, zh, _ = make_sentence_v2(words, llm_model, options=dict(temperature=0, seed=0, num_ctx=2048), think=False)
+        else:
+            sent, _ = make_sentence(words, llm_model)
     except OSError:  # Ollama 沒開或連不到
         sent = None
     st.sentence = sent or ("[LLM unavailable] " + " ".join(w.upper() for w in words))
+    st.zh = zh if sent else None  # 英文沒通過檢查時不顯示繁中
+    if st.zh:
+        print(f"{sent}  {st.zh}")
 
 
 def render(view, st, rec, llm_model, gestures=False, clf="GRU+Transformer avg", steps=2):
@@ -212,7 +223,9 @@ def render(view, st, rec, llm_model, gestures=False, clf="GRU+Transformer avg", 
                 ", wave = sign again   (" + hint + ")"
         cv2.putText(view, hint, (20, h - 45), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 1)
     if st.sentence:
-        cv2.putText(view, st.sentence, (20, h - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (120, 255, 120), 2)
+        cv2.putText(view, st.sentence, (20, h - 55 if st.zh else h - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (120, 255, 120), 2)
+    if st.zh:
+        cv2.putText(view, st.zh, (20, h - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (120, 255, 120), 2)
     status = "REC" if rec else ("confirm the word" if st.pending else "space = sign a word, s = make sentence"
                                 + (" (or palms together)" if gestures else ""))
     cv2.putText(view, f"{status}   [{'strict' if st.strict else 'normal'} mode, {clf}, LLM {llm_model}]", (20, 35),
@@ -224,7 +237,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", help="只用這一個模型檔（備案、除錯）；預設 = 凍結點的 GRU + Transformer 機率平均")
     ap.add_argument("--confirm", default="normal", choices=["normal", "strict"])
-    ap.add_argument("--llm-model", default="qwen2.5:7b", help="本機 Ollama 模型名稱")
+    ap.add_argument("--llm-model", default="qwen3.5:4b", help="本機 Ollama 模型名稱")
+    ap.add_argument("--prompt", default="improved", choices=["improved", "current"],
+                    help="improved = 改良 prompt（英文 + 繁中，預設）；current = 舊 prompt（只出英文，備案配 qwen2.5:7b）")
     ap.add_argument("--replay", help="重播模式：依序載入這個資料夾裡的 .npz，不開攝影機")
     ap.add_argument("--camera", default="0")
     ap.add_argument("--gestures", action="store_true", help="加上手勢操作（只在有攝影機時；鍵盤照常可用）")
@@ -242,7 +257,7 @@ def main():
     seg, blank, ctl = None, np.zeros((720, 1280, 3), np.uint8), None
     auto, pray, was_idle = (AutoSegmenter() if a.auto_segment and cam else None), None, True
     log = EventLog(a.log, dict(target=a.target, steps=a.steps, fist=a.fist, gestures=a.gestures, auto_segment=a.auto_segment,
-                               confirm=a.confirm, clf=clf, llm=a.llm_model))
+                               confirm=a.confirm, clf=clf, llm=a.llm_model, prompt=a.prompt))
     mode = "idle"
     while True:
         if cam:
@@ -277,7 +292,7 @@ def main():
                         auto.cancel()
                         log("gesture", "sign", "prayer: segment dropped", st)
                         if st.words:
-                            send(st, a.llm_model); log("send", "idle", st.sentence, st)
+                            send(st, a.llm_model, a.prompt); log("send", "idle", st.sentence, st)
             rec = seg is not None or (auto is not None and auto.recording())
             mode = "sign" if rec else "await" if st.pending else "idle"
             if a.gestures:
@@ -295,7 +310,7 @@ def main():
                 elif act and act[0] == "redo":
                     st.redo(); log("redo", mode, "gesture", st)
                 elif act and act[0] == "send" and st.words:
-                    send(st, a.llm_model); log("send", mode, st.sentence, st)
+                    send(st, a.llm_model, a.prompt); log("send", mode, st.sentence, st)
                 elif act and act[0] == "delete" and st.delete_last():
                     log("delete", mode, "gesture", st)
                 pr = ctl.progress(now)
@@ -339,7 +354,7 @@ def main():
         elif key == ord("c"):
             st = DemoState(strict=st.strict); log("clear", mode, "key", st)
         elif key == ord("s") and st.words and st.pending is None:
-            send(st, a.llm_model); log("send", mode, st.sentence, st)
+            send(st, a.llm_model, a.prompt); log("send", mode, st.sentence, st)
         elif key == ord("q"):
             log("quit", mode, "", st)
             break
