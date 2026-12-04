@@ -3,6 +3,8 @@
 基於關鍵點的 ASL 孤立詞辨識 + 本地 LLM 組句。本 README 依更新版 proposal（2026-10-16，@chuYi）改寫，2026-12-03 補上 MS-ASL 外部測試結果，2026-12-04 推論引擎由 oMLX 更正為 Ollama 並補上筆電 LLM 延遲；
 完整進度、實驗結果與所有決策紀錄以 [STATUS.md](STATUS.md) 為準。
 
+> **期末報告草稿**：[docs/report_draft.md](docs/report_draft.md)（前半已完成）；所有文件的索引見 [docs/INDEX.md](docs/INDEX.md)。做報告或簡報請從這兩份開始。
+
 > **現況摘要**：目前最佳的部署模型（GRU + Transformer 機率平均）在 signer 分組 5 折 × 3 seed 下，
 > 30 詞 top-1 為 **80.5 ± 0.4%**、100 詞為 **73.6 ± 0.9%**；webcam 最終測試 session B 的 30 詞 top-1 為 **76.7%**；
 > MS-ASL 外部測試（另一個資料集、9 位沒看過的比劃者、112 段）30 詞 top-1 為 **78.6%**（比劃者層級 95% 區間 75.0–89.1）。
