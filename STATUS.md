@@ -1371,6 +1371,17 @@ bash scripts/sync_webcam_to_server.sh
 - 判分表 `docs/llm_air_judge.csv`：待組員判 **7 欄**（NO LIKE APPLE、WORK LATER 的意思與文法；5 句的繁中）
 - 照實註明：沿用的意思對有 18 句，判定門檻是 ≥ 19，**結果取決於 NO LIKE APPLE、WORK LATER 兩句的判分**；判分的組員會知道這一點，判分理由要寫清楚
 
+### 判分結果（2026-12-04 約 13:50，組員判；`docs/llm_air_judge.csv` 7 欄填完）
+
+- 做法：Claude 先列出每一格在 9/28 判分（`docs/llm_dev_judge_en.csv`、`llm_dev_judge_zh.csv`）裡相同或幾乎相同的前例，組員看過後決定**全部照前例**判
+  - NO LIKE APPLE `No, I do not like apple.`：意思 1、文法 0（9/28 同一句同判：apple 缺複數或冠詞）
+  - WORK LATER `I work later.`：意思 1、文法 1（9/28 `I work later` 判「口語可接受」）
+  - 繁中：誰想要披薩？ 1、那個狗狗吃什麼？ 1、不，我不喜歡蘋果。 1；我後來會走路。 0、我後來工作。 0（9/28 前例：後來 = 過去）
+- 照實註明：9/28 的前例是 Claude 判的，這次是組員沿用同一套標準；WORK LATER 少了未來式，是表中最寬鬆的一格（改判意思錯則 19 句，結論不變）
+- **筆電 qwen3.5:4b（改良 prompt、thinking 關）：意思對 20 / 20、文法對 19 / 20、繁中對 18 / 20**
+- **566c21e 第一個條件：20 ≥ 19 → 成立**；第二個條件（暖機後 ≤ 3 秒）X8 已成立 → 下一步 S2：`demo.py` 預設 LLM 改 qwen3.5:4b（連同改良 prompt）
+- 繁中兩句錯都是「後來」被當成「稍後」用，demo 時繁中翻譯可能出現這種時態錯誤
+
 ### G1 錄製紀錄（使用者回報，2026-12-03）
 
 - 7 種 × 20 = 140 段，16:16～16:23 錄製（晚於 X3 修訂登記 15:57:13 與 A1 擴充登記 15:59:23）；內建鏡頭 `--camera 1`

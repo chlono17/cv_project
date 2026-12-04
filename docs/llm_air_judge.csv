@@ -7,15 +7,15 @@ WHO GO SCHOOL,Who goes to school?,誰去學校？,Who goes to school?,誰去學�
 WANT APPLE,I want an apple.,我想要一個蘋果。,I want an apple.,我想要一個蘋果。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
 LIKE SCHOOL,I like school.,我喜歡學校。,I like school.,我喜歡學校。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
 WHAT NEED,What do you need?,你需要什麼？,What do you need?,你需要什麼？,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
-WHO WANT PIZZA,Who wants pizza?,誰想要披薩？,Who wants pizza?,誰想吃披薩？,1,0,1,1,1,1,1,,
-WHAT DOG EAT,What does the dog eat?,那個狗狗吃什麼？,What does the dog eat?,狗狗吃什麼？,1,0,1,1,1,1,1,,
+WHO WANT PIZZA,Who wants pizza?,誰想要披薩？,Who wants pizza?,誰想吃披薩？,1,0,1,1,1,1,1,1,繁中由組員判（2026-12-04）：1，與期望答案「誰想要披薩？」相同
+WHAT DOG EAT,What does the dog eat?,那個狗狗吃什麼？,What does the dog eat?,狗狗吃什麼？,1,0,1,1,1,1,1,1,繁中由組員判（2026-12-04）：1，9/28 同一句「那個狗狗吃什麼？」判 1
 MOTHER WORK,My mother works.,我媽媽工作。,My mother works.,我媽媽工作。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
 MAN WANT DRINK,The man wants to drink.,那個男人想喝。,The man wants to drink.,那個男人想喝。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
 FAMILY EAT PIZZA,The family eats pizza.,家人吃披薩。,The family eats pizza.,家人吃披薩。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
-WALK LATER,I will walk later.,我後來會走路。,I will walk later.,我稍後會走路。,1,0,1,1,1,1,1,,
-NO LIKE APPLE,"No, I do not like apple.",不，我不喜歡蘋果。,I do not like apples.,我不喜歡蘋果。,0,0,1,1,1,,,,
+WALK LATER,I will walk later.,我後來會走路。,I will walk later.,我稍後會走路。,1,0,1,1,1,1,1,0,繁中由組員判（2026-12-04）：0，後來 = 過去（同 9/28「我後來會工作。」）
+NO LIKE APPLE,"No, I do not like apple.",不，我不喜歡蘋果。,I do not like apples.,我不喜歡蘋果。,0,0,1,1,1,1,0,1,組員判（2026-12-04）：意思 1、文法 0，apple 缺複數或冠詞（9/28 同一句同判）；繁中 1，與期望答案相同
 YES GO SCHOOL,"Yes, I go to school.",是的，我去學校。,"Yes, I go to school.",是的，我去學校。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
-WORK LATER,I work later.,我後來工作。,I will work later.,我稍後會工作。,0,0,1,1,1,,,,
+WORK LATER,I work later.,我後來工作。,I will work later.,我稍後會工作。,0,0,1,1,1,1,1,0,組員判（2026-12-04）：意思 1、文法 1，口語可接受（同 9/28「I work later」）；繁中 0，後來 = 過去
 LATER TELL MAN,I will tell the man later.,我稍後會告訴那個男人。,I will tell the man later.,我稍後會告訴那個男人。,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
 DOG WANT WHAT,What does the dog want?,狗狗想要什麼？,What does the dog want?,狗狗想要什麼？,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
 BASKETBALL PLAY WHO,Who plays basketball?,誰打籃球？,Who plays basketball?,誰打籃球？,1,1,1,1,1,1,1,1,與伺服器相同，沿用 9/28 判分
