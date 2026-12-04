@@ -2,6 +2,7 @@
 
 使用者以繁體中文溝通；回覆用繁體中文。專題重點是電腦視覺，LLM 只是輔助（只負責把確認後的詞序列造句）。
 **目前的完整狀況、每一個決定的理由與時間都在 `STATUS.md`，動手前先讀相關段落；結論以 STATUS.md 為準。**
+**寫報告、做簡報或設計時，先讀 `docs/report_draft.md`（期末報告草稿）與 `docs/INDEX.md`（文件索引）。**
 
 ## 環境
 - 伺服器（cguhpc2，共用）：訓練與評估都在這裡。conda env `~/.conda/envs/aslcv`；GPU 一律 `CUDA_VISIBLE_DEVICES=0`（GPU 1 被別的服務佔用），長時間工作加 `nice`；
