@@ -1418,4 +1418,4 @@ bash scripts/sync_webcam_to_server.sh
   - round 13~16（往後坐 30~50 公分）：單手片段的掌長中位數 104.5 px，round 1~12 為 108.9 px，只小約 4%
   - round 17~20（換另一隻手）：24 段單手片段全部和 round 1~12 一樣被標成同一邊（slot 1），沒有任何一段換邊
   - 待使用者確認實際做法；在確認之前，G1 的「遠距離」「換手」兩種條件不分開報告
-- 其他：`data/webcam/chuyi/` 下另有 sessionC（9/29，4 段）與 sessionD（10/1，5 段），STATUS.md 沒有記錄，本次未使用
+- 其他：`data/webcam/chuyi/` 下另有 sessionC（9/29，3 段：candy、deaf、who）與 sessionD（10/1，4 段：before、man、work、yes），STATUS.md 沒有記錄，本次未使用
