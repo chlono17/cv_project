@@ -45,7 +45,7 @@
 |---|---|
 | `claude/gesture-g1-plan` | 一步／兩步確認、握拳、X1／X2／X7／X8 的登記與結果（含筆電 LLM 延遲）、G1 錄製紀錄、`docs/llm_air_judge.csv`（筆電輸出判分表） |
 | `claude/blissful-fermat-hx4dad` | README 的 MS-ASL 段落；內容已包含在 `claude/ms-asl-evaluation-setup-36k8m7`，不需要再合併 |
-| `claude/ms-asl-evaluation-setup-36k8m7` | README 更正（Ollama、MS-ASL、X8）、報告草稿、本索引（PR #4） |
+| `claude/ms-asl-evaluation-setup-36k8m7` | 報告草稿與本索引（README 更正已於 2026-12-04 經 PR #4 合併） |
 
 ## 不在 git 裡的東西
 
