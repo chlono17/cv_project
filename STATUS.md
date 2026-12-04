@@ -3,6 +3,7 @@
 基於關鍵點的 ASL 孤立詞辨識與 LLM 組句（電腦視覺期末專題）
 更新時間：2026-09-27 13:35　最新 commit：`093f086`（僅本機 git，沒有遠端）
 講解文件（給組員）：https://claude.ai/artifact/CZzV5sLUv8wtgKYPGiEjeN（需先從 Share 分享）
+**期末報告草稿：`docs/report_draft.md`；文件索引：`docs/INDEX.md`（2026-12-04 新增）。做報告或簡報先讀這兩份。**
 
 ## 一句話現況
 
