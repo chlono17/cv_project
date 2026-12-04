@@ -1419,3 +1419,49 @@ bash scripts/sync_webcam_to_server.sh
   - round 17~20（換另一隻手）：24 段單手片段全部和 round 1~12 一樣被標成同一邊（slot 1），沒有任何一段換邊
   - 待使用者確認實際做法；在確認之前，G1 的「遠距離」「換手」兩種條件不分開報告
 - 其他：`data/webcam/chuyi/` 下另有 sessionC（9/29，3 段：candy、deaf、who）與 sessionD（10/1，4 段：before、man、work、yes），STATUS.md 沒有記錄，本次未使用
+
+### S3 回覆與更正（使用者，2026-12-04 約 16:20）
+
+- **G1 第 13~20 輪沒有照 X3 計畫錄**：沒有往後坐、沒有換手；140 段全部是平常位置、慣用手（與 S3 從關鍵點看到的一致）
+- 偏離 X3 修訂登記的每輪條件；原因：錄製時沒有照條件做。G1 已錄的資料不改、不重錄
+- **更正**：筆電抽 G1 關鍵點的時間是 **12/4 15:58～16:03**（以檔案時間為準）；使用者先前回報的 16:05~16:10 是錯的
+
+## G1b 補錄計畫：事先登記（2026-12-04；登記時間以本節的 commit 時間為準，在看任何 G1 手勢判斷結果之前、錄 G1b 之前）
+
+到本節 commit 為止，沒有對 G1 跑過任何手勢判斷（S3 只核對了檔案、幀數、偵測率、手的大小與左右標記）。
+
+- **新 session `G1b`**，角色同 G1 = **dev**（可以看結果、調門檻；調了要記成事後變更並重跑誤觸率）
+  - 另開 session 的原因同 G1idle：`order.csv` 每個 session 資料夾一份，沿用 G1 會錄到 G1 的順序
+- 鏡頭：內建鏡頭 **`--camera 1`**
+- 手勢：one two three thumb wave prayer fist，**7 種 × 8 輪 = 56 段**
+  - **round 1~4：往後坐 30~50 公分**（離鏡頭遠一點）
+  - **round 5~8：換另一隻手**（prayer 照常雙手）
+  - 其餘做法同 G1：手先放下 → 空白鍵開始 → 做手勢停住約 1.5 秒（搖手左右揮約 2 秒；握拳停住約 2 秒）→ 手放下 → 空白鍵結束
+- **分析時的條件分組（取代 X3 的每輪條件）**：
+  - G1 的 140 段全部當成「平常條件」
+  - 「遠距離」只用 G1b round 1~4；「換手」只用 G1b round 5~8
+- 錄之前先確認筆電上沒有 `data/webcam/chuyi/sessionG1b/`
+- 錄完後先核對（同 S3）：段數、時間晚於本節 commit、camera 欄、幀數一致；並用手的大小與左右標記確認兩種條件真的有做到
+- G1idle 照 X3 的計畫（`--camera 1`、10 段），不受本節影響
+
+指令（筆電）：
+
+```bash
+python scripts/webcam_record.py --signer chuyi --session G1b --words one two three thumb wave prayer fist --reps 8 --no-reference --camera 1
+```
+
+```bash
+python scripts/webcam_record.py --signer chuyi --session G1idle --words idle --reps 10 --no-reference --camera 1
+```
+
+```bash
+python scripts/extract_webcam_local.py --signer chuyi --session G1b
+```
+
+```bash
+python scripts/extract_webcam_local.py --signer chuyi --session G1idle
+```
+
+```bash
+bash scripts/sync_webcam_to_server.sh
+```
