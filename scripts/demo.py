@@ -9,6 +9,7 @@
   python scripts/demo.py --gestures --steps 1 --fist  # 一步確認（手指直接確認）＋握拳刪除上一個詞（A1 擴充）
   python scripts/demo.py --gestures --log outputs/x7/run01.csv --target "WANT PIZZA"   # X7：自動記錄事件
   python scripts/demo.py --llm-model qwen2.5:7b --prompt current   # LLM 備案：舊的部署設定（只出英文）
+  python scripts/demo.py --gestures --auto-segment --speak --camera 1   # 上台：免鍵盤 + 念出句子（macOS say，先英文再繁中）
 
 按鍵：空白 = 開始/結束比一個詞　Enter/1/2/3 = 確認　r = 前三名都不對，丟掉重比（畫面記一次）　d = 刪掉上一個詞
       s = 送出（LLM 造句）　c = 清空重來　q = 離開
@@ -48,6 +49,7 @@ from aslcv.live import LiveCapture, Segment, draw_preview  # noqa: E402
 from aslcv.segment import AutoSegmenter, is_active  # noqa: E402
 from aslcv.preprocess import preprocess  # noqa: E402
 from aslcv.sentence import make_sentence, make_sentence_v2  # noqa: E402
+from aslcv.speech import Speaker  # noqa: E402
 from msasl_eval import FROZEN_SHA, sha256  # noqa: E402
 from webcam_eval import MODELS, load_model, softmax  # noqa: E402
 
@@ -179,8 +181,9 @@ def top3(st):
     return " | ".join(f"{c} {p:.2f}" for c, p in zip(st.pending["names"], st.pending["probs"]))
 
 
-def send(st, llm_model, prompt="improved"):
-    """把確認好的詞序列送 LLM 造句。improved = 判過分的設定（見檔頭）；current = 舊的部署設定。"""
+def send(st, llm_model, prompt="improved", speaker=None):
+    """把確認好的詞序列送 LLM 造句。improved = 判過分的設定（見檔頭）；current = 舊的部署設定。
+    speaker（--speak）：造好之後在背景念出來；只念已經決定好的句子，不改變輸出。"""
     words = [w["word"] for w in st.words]
     zh = None
     try:
@@ -194,6 +197,8 @@ def send(st, llm_model, prompt="improved"):
     st.zh = zh if sent else None  # 英文沒通過檢查時不顯示繁中
     if st.zh:
         print(f"{sent}  {st.zh}")
+    if speaker is not None:
+        speaker.speak(st.sentence, st.zh)
 
 
 def render(view, st, rec, llm_model, gestures=False, clf="GRU+Transformer avg", steps=2):
@@ -248,8 +253,12 @@ def main():
     ap.add_argument("--fist", action="store_true", help="詞與詞之間握拳 1 秒 = 刪除上一個詞（按鍵切段時有效）")
     ap.add_argument("--log", help="X7：事件記錄 csv 的路徑")
     ap.add_argument("--target", default="", help="X7：這次要比的句子（只寫進記錄）")
+    ap.add_argument("--speak", action="store_true", help="LLM 造好句子後用 macOS 的 say 念出來（先英文、再繁中；預設關）")
+    ap.add_argument("--en-voice", default="Samantha", help="--speak 的英文聲音（say -v '?' 可列出）")
+    ap.add_argument("--zh-voice", default="Meijia", help="--speak 的繁中聲音（台灣中文：Meijia）")
     a = ap.parse_args()
     model = load_models(a.model)
+    speaker = Speaker(True, a.en_voice, a.zh_voice) if a.speak else None
     clf = " + ".join(model) + (" avg" if len(model) > 1 else " only")
     st = DemoState(strict=a.confirm == "strict")
     replay = sorted(Path(a.replay).glob("*.npz")) if a.replay else None
@@ -292,7 +301,7 @@ def main():
                         auto.cancel()
                         log("gesture", "sign", "prayer: segment dropped", st)
                         if st.words:
-                            send(st, a.llm_model, a.prompt); log("send", "idle", st.sentence, st)
+                            send(st, a.llm_model, a.prompt, speaker); log("send", "idle", st.sentence, st)
             rec = seg is not None or (auto is not None and auto.recording())
             mode = "sign" if rec else "await" if st.pending else "idle"
             if a.gestures:
@@ -310,7 +319,7 @@ def main():
                 elif act and act[0] == "redo":
                     st.redo(); log("redo", mode, "gesture", st)
                 elif act and act[0] == "send" and st.words:
-                    send(st, a.llm_model, a.prompt); log("send", mode, st.sentence, st)
+                    send(st, a.llm_model, a.prompt, speaker); log("send", mode, st.sentence, st)
                 elif act and act[0] == "delete" and st.delete_last():
                     log("delete", mode, "gesture", st)
                 pr = ctl.progress(now)
@@ -354,11 +363,13 @@ def main():
         elif key == ord("c"):
             st = DemoState(strict=st.strict); log("clear", mode, "key", st)
         elif key == ord("s") and st.words and st.pending is None:
-            send(st, a.llm_model, a.prompt); log("send", mode, st.sentence, st)
+            send(st, a.llm_model, a.prompt, speaker); log("send", mode, st.sentence, st)
         elif key == ord("q"):
             log("quit", mode, "", st)
             break
     log.close()
+    if speaker is not None:
+        speaker.stop()
     if cam:
         cam.close()
     cv2.destroyAllWindows()
