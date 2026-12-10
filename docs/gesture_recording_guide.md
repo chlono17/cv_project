@@ -201,3 +201,21 @@ top -l 1 -o mem -n 10
 - 錄的過程中**不要**看結果再改比法；有問題寫在備註，之後一起看
 - 如果某種手勢一直被拒或一直認不出，照樣錄完、在備註寫下來就好，不要現場自己調整比法去「迎合」程式
 - `data/webcam/chuyi/sessionG1*/` 只在筆電與伺服器之間用 `sync_webcam_to_server.sh` 搬，不要用其他方式傳
+
+---
+
+## 7. 補錄雙手食指交叉 G1c（20 段，約 3 分鐘；登記見 STATUS.md「雙手食指交叉 ✖ = 重比」）
+
+```bash
+python scripts/webcam_record.py --signer chuyi --session G1c --words cross --reps 20 --no-reference --camera 1
+```
+
+每段：手先放下 → 空白鍵 → 兩手各只伸食指、在胸前交叉成 ✖，**停住約 1.5 秒** → 手放下 → 空白鍵。
+
+| round | 條件 |
+|---|---|
+| 1~12 | 平常位置 |
+| 13~16 | 往後坐 30~50 公分（手明顯變小） |
+| 17~20 | 換哪一隻手在前 |
+
+錄完照第 3 節抽關鍵點（`--session G1c`）並同步。

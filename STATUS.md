@@ -1555,3 +1555,12 @@ bash scripts/sync_webcam_to_server.sh
   - G2（測試）要加入 `cross`，只評估、不調整
 - 指標：G1c 漏抓率（Wilson 95% CI）；G1idle 誤觸次數；G1c 中「交叉成形前先觸發 1/2/3/讚」的比例（一步、兩步各算）
 - 已知風險：兩手重疊時 MediaPipe 可能偵測不到其中一隻手或關鍵點跳動 → 漏抓率可能偏高；若 G1c 漏抓率過高，依 G1c 調整或維持搖手為主
+
+### 程式（2026-12-10，在登記 `3220938` 之後、補錄 G1c 之前）
+
+- `src/aslcv/gesture.py`：`CROSS`、`index_only()`、`is_cross()`；`frame_gesture(..., cross=)`、`GestureTracker(cross=)`、`ControlState(cross=)`
+  （交叉只在等待確認判斷，動作 = 重比）；`cross=False` 時判斷與 A1／A1 擴充完全相同
+- `scripts/demo.py --cross`：畫面右上角加說明「cross index fingers = none correct, sign again」；X7 記錄檔格式不變
+- 單元測試 `tests/test_cross.py` 8 組（合成手）：交叉判斷、遠近、不加 `--cross` 時行為不變、兩手比 1 沒交叉 = NONE、
+  一步模式先分開比 1 再交叉不會先確認第 1 名、只在等待確認有效、合掌不受影響；其他測試照舊全過
+- 還沒在真實 webcam 資料上看過；G1c 補錄指令見 `docs/gesture_recording_guide.md`

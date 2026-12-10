@@ -4,6 +4,7 @@
 - GestureTracker：逐幀餵入，依「連續 0.5 秒（握拳 1.0 秒）穩定且手停住」或「1.5 秒內搖手」觸發，含不應期
 - ControlState：狀態機（辨識中不解讀；等待確認解讀 1/2/3/讚/搖手；閒置解讀合掌，fist=True 時加握拳）
   一步／兩步確認、握拳見 STATUS.md「A1 擴充：一步／兩步確認、握拳…：事先登記」
+  雙手食指交叉 CROSS（cross=True，只在等待確認）= 重比，見 STATUS.md「雙手食指交叉 ✖ = 重比：事先登記」
 座標：hands 為 (2, 21, 3)，x、y 是影像正規化座標（畫面不翻轉），沒偵測到為 NaN；size = (寬, 高)。
 只用 2D，x × 寬、y × 高 校正長寬比；門檻都是掌長（手腕到中指根）的倍數。辨識系統不受影響。
 """
@@ -12,6 +13,7 @@ from collections import deque
 import numpy as np
 
 NONE, ONE, TWO, THREE, THUMB, PRAYER, WAVE, FIST = "none", "one", "two", "three", "thumb", "prayer", "wave", "fist"
+CROSS = "cross"
 STATIC = (ONE, TWO, THREE, THUMB, PRAYER)
 
 # 事先登記的門檻（改動要記成事後變更）
@@ -95,12 +97,42 @@ def is_prayer(pa, pb):
             and n_extended(pa) >= 3 and n_extended(pb) >= 3 and pa[12, 1] < pa[0, 1] and pb[12, 1] < pb[0, 1])
 
 
-def frame_gesture(hands, size, use_up=True, fist=False):
-    """單幀手勢與「位置」（手勢那隻手的手腕，PRAYER 為兩手中點；用來判斷手有沒有停住）和掌長。"""
+def index_only(p):
+    """食指伸直、中／無名／小指彎曲（拇指不管、不要求朝上）：交叉手勢裡每一隻手的樣子。"""
+    return palm_len(p) >= 1e-6 and finger_states(p)[0] == [1, 0, 0, 0]
+
+
+def _segments_cross(a, b, c, d):
+    """線段 ab 與 cd 是否相交（2D；端點剛好碰到也算）。"""
+    def orient(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+
+    def on_seg(p, q, r):
+        return min(p[0], q[0]) <= r[0] <= max(p[0], q[0]) and min(p[1], q[1]) <= r[1] <= max(p[1], q[1])
+
+    o1, o2, o3, o4 = orient(a, b, c), orient(a, b, d), orient(c, d, a), orient(c, d, b)
+    if o1 * o2 < 0 and o3 * o4 < 0:
+        return True
+    return ((o1 == 0 and on_seg(a, b, c)) or (o2 == 0 and on_seg(a, b, d))
+            or (o3 == 0 and on_seg(c, d, a)) or (o4 == 0 and on_seg(c, d, b)))
+
+
+def is_cross(pa, pb):
+    """雙手食指交叉：兩隻手都是 index_only，且兩隻食指（指根 5 → 指尖 8）的線段相交。"""
+    return index_only(pa) and index_only(pb) and _segments_cross(pa[5], pa[8], pb[5], pb[8])
+
+
+def frame_gesture(hands, size, use_up=True, fist=False, cross=False):
+    """單幀手勢與「位置」（手勢那隻手的手腕，PRAYER／CROSS 為兩手中點；用來判斷手有沒有停住）和掌長。
+    cross=True 才判斷雙手食指交叉；兩隻手都只伸食指但沒交叉 → NONE（避免交叉成形前被當成比 1）。"""
     det = [s for s in (0, 1) if not np.isnan(hands[s, 0, 0])]
     ps = {s: to_px(hands[s], size) for s in det}
     if len(det) == 2 and is_prayer(ps[0], ps[1]):
         return PRAYER, (ps[0][0] + ps[1][0]) / 2, (palm_len(ps[0]) + palm_len(ps[1])) / 2
+    if cross and len(det) == 2 and index_only(ps[0]) and index_only(ps[1]):
+        if _segments_cross(ps[0][5], ps[0][8], ps[1][5], ps[1][8]):
+            return CROSS, (ps[0][0] + ps[1][0]) / 2, (palm_len(ps[0]) + palm_len(ps[1])) / 2
+        return NONE, None, None
     found = {}
     for s in det:
         g = hand_gesture(ps[s], use_up, fist)
@@ -115,18 +147,18 @@ def frame_gesture(hands, size, use_up=True, fist=False):
 class GestureTracker:
     """逐幀餵入 (hands, t秒)，回傳這一幀觸發的手勢（沒有就 None）。"""
 
-    def __init__(self, size, hold_s=HOLD_S, still=STILL, use_up=True, only=None, fist=False):
+    def __init__(self, size, hold_s=HOLD_S, still=STILL, use_up=True, only=None, fist=False, cross=False):
         """only = 只看這些手勢（其他一律當 NONE）；自動切段的辨識中只看 (PRAYER,)（加 --fist 時含 FIST）。
-        fist = 是否判斷握拳（穩定時間 FIST_HOLD_S）。"""
+        fist = 是否判斷握拳（穩定時間 FIST_HOLD_S）；cross = 是否判斷雙手食指交叉。"""
         self.size, self.hold_s, self.still, self.use_up, self.only = size, hold_s, still, use_up, only
-        self.fist = fist
+        self.fist, self.cross = fist, cross
         self.run = []                 # 目前連續同一靜態手勢的 (t, 位置, 掌長)
         self.run_g = NONE
         self.hist = deque()           # 搖手用：(t, {slot: (手腕x, 掌長, 張開)})
         self.armed, self.none_since = True, None
 
     def reset(self):
-        self.__init__(self.size, self.hold_s, self.still, self.use_up, self.only, self.fist)
+        self.__init__(self.size, self.hold_s, self.still, self.use_up, self.only, self.fist, self.cross)
 
     def hold_for(self, g):
         return FIST_HOLD_S if g == FIST else self.hold_s
@@ -138,7 +170,7 @@ class GestureTracker:
         return self.run_g, min(1.0, (self.run[-1][0] - self.run[0][0]) / self.hold_for(self.run_g)), self.run[-1][1]
 
     def update(self, hands, t):
-        g, pos, pl = frame_gesture(hands, self.size, self.use_up, self.fist)
+        g, pos, pl = frame_gesture(hands, self.size, self.use_up, self.fist, self.cross)
         if self.only is not None and g not in self.only:
             g = NONE
         # 不應期：觸發後要 NONE 連續 REFRACT_S 秒才重新開放
@@ -215,21 +247,24 @@ def count_reversals(xs, amp):
 class ControlState:
     """手勢操作的狀態機。mode：'sign'（辨識中）、'await'（等待確認）、'idle'（詞與詞之間）。
     step() 回傳要執行的動作：('select', k)、('confirm', k)、('redo',)、('send',)、('delete',) 或 None。
-    steps = 2：手指只反白、讚確認（A1 登記）；steps = 1：手指直接確認第 k 名、讚 = 第 1 名。fist = 閒置時握拳刪除上一個詞。"""
+    steps = 2：手指只反白、讚確認（A1 登記）；steps = 1：手指直接確認第 k 名、讚 = 第 1 名。fist = 閒置時握拳刪除上一個詞。
+    cross = 等待確認時雙手食指交叉 = 重比（與搖手相同）。"""
 
-    def __init__(self, size, strict=False, steps=2, fist=False):
+    def __init__(self, size, strict=False, steps=2, fist=False, cross=False):
         self.tracker, self.strict, self.steps, self.fist = GestureTracker(size), strict, steps, fist
+        self.cross = cross
         self.mode, self.since, self.sel = "idle", 0.0, None
 
     def set_mode(self, mode, t):
         self.mode, self.since, self.sel = mode, t, None
         self.tracker.fist = self.fist and mode == "idle"  # 握拳只在閒置判斷，等待確認的判斷與 A1 相同
+        self.tracker.cross = self.cross and mode == "await"  # 交叉只在等待確認判斷
         self.tracker.reset()
 
     def valid(self):
         """目前狀態有效的手勢（畫面說明與進度圈用）。"""
         if self.mode == "await":
-            return AWAIT_GESTURES
+            return AWAIT_GESTURES + ((CROSS,) if self.cross else ())
         if self.mode == "idle":
             return (PRAYER, FIST) if self.fist else (PRAYER,)
         return ()
@@ -257,7 +292,7 @@ class ControlState:
                 return None if self.strict else ("confirm", 0)
             if g == THUMB and (self.sel is not None or not self.strict):
                 return ("confirm", 0 if self.sel is None else self.sel)
-            if g == WAVE:
+            if g == WAVE or g == CROSS:
                 return ("redo",)
         elif self.mode == "idle" and g == PRAYER:
             return ("send",)

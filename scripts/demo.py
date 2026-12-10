@@ -7,6 +7,7 @@
   python scripts/demo.py --gestures               # 加上手勢操作（A1，src/aslcv/gesture.py）；鍵盤照常可用
   python scripts/demo.py --gestures --auto-segment  # 再加自動切段（A1-2）：手舉起來開始、放下 0.6 秒結束，完全不用鍵盤
   python scripts/demo.py --gestures --steps 1 --fist  # 一步確認（手指直接確認）＋握拳刪除上一個詞（A1 擴充）
+  python scripts/demo.py --gestures --cross       # 等待確認時雙手食指交叉 ✖ = 重比（搖手、r 照常可用）
   python scripts/demo.py --gestures --log outputs/x7/run01.csv --target "WANT PIZZA"   # X7：自動記錄事件
   python scripts/demo.py --llm-model qwen2.5:7b --prompt current   # LLM 備案：舊的部署設定（只出英文）
   python scripts/demo.py --gestures --auto-segment --speak --camera 1   # 上台：免鍵盤 + 念出句子（macOS say，先英文再繁中）
@@ -44,7 +45,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 from aslcv.gesture import ControlState, finger_states, to_px  # noqa: E402
-from aslcv.gesture import FIST, ONE, PRAYER, THREE, THUMB, TWO, WAVE, GestureTracker  # noqa: E402
+from aslcv.gesture import CROSS, FIST, ONE, PRAYER, THREE, THUMB, TWO, WAVE, GestureTracker  # noqa: E402
 from aslcv.live import LiveCapture, Segment, draw_preview  # noqa: E402
 from aslcv.segment import AutoSegmenter, is_active  # noqa: E402
 from aslcv.preprocess import preprocess  # noqa: E402
@@ -86,7 +87,8 @@ def meaning(g, steps):
     if k:
         return f"{k} finger{'s' if k > 1 else ''} = " + (f"confirm #{k}" if steps == 1 else f"pick #{k}")
     return {THUMB: "thumbs-up = confirm" + (" #1" if steps == 1 else ""), WAVE: "wave = none correct, sign again",
-            PRAYER: "palms together = send", FIST: "fist 1 s = delete last word"}[g]
+            PRAYER: "palms together = send", FIST: "fist 1 s = delete last word",
+            CROSS: "cross index fingers = none correct, sign again"}[g]
 
 
 def draw_gestures(view, hands, size, valid, prog, steps):
@@ -251,6 +253,7 @@ def main():
     ap.add_argument("--auto-segment", action="store_true", help="自動切段：手舉起來開始、放下結束（只在有攝影機時）")
     ap.add_argument("--steps", type=int, default=2, choices=[1, 2], help="手勢確認：2 = 手指反白、讚確認（預設）；1 = 手指直接確認")
     ap.add_argument("--fist", action="store_true", help="詞與詞之間握拳 1 秒 = 刪除上一個詞（按鍵切段時有效）")
+    ap.add_argument("--cross", action="store_true", help="等待確認時雙手食指交叉 = 三個都不對、重比（搖手與 r 照常可用）")
     ap.add_argument("--log", help="X7：事件記錄 csv 的路徑")
     ap.add_argument("--target", default="", help="X7：這次要比的句子（只寫進記錄）")
     ap.add_argument("--speak", action="store_true", help="LLM 造好句子後用 macOS 的 say 念出來（先英文、再繁中；預設關）")
@@ -306,7 +309,7 @@ def main():
             mode = "sign" if rec else "await" if st.pending else "idle"
             if a.gestures:
                 if ctl is None:
-                    ctl = ControlState(size, strict=st.strict, steps=a.steps, fist=a.fist)
+                    ctl = ControlState(size, strict=st.strict, steps=a.steps, fist=a.fist, cross=a.cross)
                 if mode != ctl.mode:  # 鍵盤操作也會改變狀態，每幀同步
                     ctl.set_mode(mode, now)
                 act = ctl.step(hands, now)
