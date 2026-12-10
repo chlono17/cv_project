@@ -1529,3 +1529,12 @@ bash scripts/sync_webcam_to_server.sh
 - GRU、Transformer 單獨的曲線形狀相同（見 summary.txt）；100% 的機率平均 79.8 與巢狀選模的 80.5 不同，是因為這裡固定部署的大小（登記時已說明）
 - 解讀限制：只到現有資料量（100%），**不能外推**「補多少影片會多幾點」；預訓練資料沒有跟著減少；5 折 × 3 seed，seed 間標準差約 0.2～2.4 點
 - 依登記：分析用，模型沒有存檔、沒有部署，凍結系統不變
+
+## demo 語音輸出 `--speak`（2026-12-10，使用者要求）
+
+- 新增 `src/aslcv/speech.py` 與 `demo.py --speak`：LLM 造好句子後，用 macOS 內建的 `say` 在背景念出來（先英文 `--en-voice`，預設 Samantha；再繁中 `--zh-voice`，預設 Meijia）
+- **預設關閉**；不改辨識（凍結點不動）、不改 LLM 的輸出與檢查程式（`sentence.py` 未改，§7.2 的 sha256 鎖定不受影響）：只念 `send()` 已經決定好的 `st.sentence`、`st.zh`
+- LLM 連不到（`[LLM unavailable] …`）時不念；新句子送出時先停掉還沒念完的舊句子；找不到 `say` 時自動停用；指定的聲音沒裝時改用系統預設聲音
+- X7 的記錄檔格式不變（meta 列沒有加欄位）；X7 照登記不加 `--speak`
+- 單元測試 `tests/test_speech.py`（4 組，用假的播放函式，不需要 `say`）；`test_gesture.py`、`test_segment.py`、`test_sentence.py` 照舊全過
+- 筆電上還沒實際聽過：要在筆電確認兩個聲音都有（`say -v '?' | grep -E 'Samantha|Meijia'`）
