@@ -36,6 +36,7 @@
 | [`reference_choices.csv`](reference_choices.csv) | 人工挑選的參考影片與理由 | 凍結點的一部分，不可改 |
 | [`llm_dev_set.csv`](llm_dev_set.csv) | LLM dev 集（20 句），prompt 只能依這份調整 | |
 | [`llm_dev_judge_en.csv`](llm_dev_judge_en.csv)、[`llm_dev_judge_zh.csv`](llm_dev_judge_zh.csv) | dev 集的英文／繁中判分 | |
+| [`llm_air_judge.csv`](llm_air_judge.csv) | 筆電 qwen3.5:4b 輸出的判分表（S1，2026-12-04 填完） | |
 | [`llm_eval_set.csv`](llm_eval_set.csv) | §7.2 正式評估集（30 組），以 sha256 鎖定 | **正式評估前任何模型都不可跑** |
 | [`llm_eval_sequences.csv`](llm_eval_sequences.csv) | 早期的評估詞序列（5 句 demo） | 舊檔，正式評估用 `llm_eval_set.csv` |
 
@@ -43,9 +44,9 @@
 
 | 分支 | 內容 |
 |---|---|
+| `claude/eager-goldberg-rjgufn` | S1 筆電 LLM 判分結果（意思對 20/20，566c21e 成立）、S2 demo 預設改 qwen3.5:4b + 改良 prompt；接在 `claude/gesture-g1-plan` 之後並已合併 master，**合併這一條即可**（gesture-g1-plan 會一起進去） |
 | `claude/gesture-g1-plan` | 一步／兩步確認、握拳、X1／X2／X7／X8 的登記與結果（含筆電 LLM 延遲）、G1 錄製紀錄、`docs/llm_air_judge.csv`（筆電輸出判分表） |
 | `claude/blissful-fermat-hx4dad` | README 的 MS-ASL 段落；內容已包含在 `claude/ms-asl-evaluation-setup-36k8m7`，不需要再合併 |
-| `claude/ms-asl-evaluation-setup-36k8m7` | 報告草稿與本索引（README 更正已於 2026-12-04 經 PR #4 合併） |
 
 ## 不在 git 裡的東西
 
