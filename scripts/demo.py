@@ -15,8 +15,8 @@
 按鍵：空白 = 開始/結束比一個詞　Enter/1/2/3 = 確認　r = 前三名都不對，丟掉重比（畫面記一次）　d = 刪掉上一個詞
       s = 送出（LLM 造句）　c = 清空重來　q = 離開
 畫面：已確認的詞序列（改選過的詞標成橘色並加 *）、「第一名猜對 X / N」、重比次數、目前這個詞的前三名與機率、LLM 句子。
-      版面：上方漸層狀態列（READY / REC 計時 / CONFIRM）、手的四角框、下方漸層面板（詞序列卡片、前三名卡片與漸層機率條、句子）；
-      錄製中畫面四角紅色括號；剛確認的詞閃一下。繪圖輔助在 src/aslcv/ui.py。
+      版面：黑白灰為主（像相機 App 與字幕），紅色只表示錄製中、橘色只表示改選的詞；上方狀態列（Ready / Recording 秒數 / Confirm）、
+      下方面板（詞序列與統計、前三名與細機率條、句子像字幕一樣放最大）；手勢選中的候選黑白反轉。繪圖輔助在 src/aslcv/ui.py。
       繪圖時間：設環境變數 ASL_UI_TIMING=1 會每 150 幀印一次平均（PowerShell：$env:ASL_UI_TIMING=1）；離線量測 scripts/bench_ui.py。
 辨識：預設用凍結點的部署設定——GRU 與 Transformer 各自 softmax 後取平均（與 webcam_eval.py、msasl_eval.py 相同），
       啟動時檢查兩個模型檔的 sha256 等於凍結點，不同就停止。見 STATUS.md「demo 改用機率平均：事先登記」。
@@ -36,7 +36,6 @@ LLM 只造句（src/aslcv/sentence.py，README §7.1 規則）；Ollama 連不�
 """
 import argparse
 import csv
-import math
 import os
 import sys
 import time
@@ -98,7 +97,7 @@ def meaning(g, steps):
 
 
 def draw_gestures(view, hands, size, valid, prog, steps):
-    """手指變色、按住進度圈、右上角有效手勢卡片（預覽是鏡像，x 要翻轉）。"""
+    """手指變色、按住進度圈、右上角目前有效的手勢（預覽是鏡像，x 要翻轉）。在 render() 之後畫。"""
     h, w = view.shape[:2]
     k = h / 720
     if valid:
@@ -110,27 +109,30 @@ def draw_gestures(view, hands, size, valid, prog, steps):
             for chain, st in zip(FINGER_CHAINS, [thumb] + fs):
                 for a, b in zip(chain[:-1], chain[1:]):
                     cv2.line(view, pts[a], pts[b], STATE_COLORS[st], 4, cv2.LINE_AA)
-        # 右上角玻璃卡片：目前有效的手勢；正在按住的那一個金色、左邊一條金線
-        row, pad = int(30 * k), int(16 * k)
-        x0, y0, x1 = w - int(400 * k), int(84 * k), w - int(20 * k)
-        y1 = y0 + int(44 * k) + row * len(valid) + int(8 * k)
-        ui.glass(view, x0, y0, x1, y1, int(14 * k))
-        ui.label(view, "GESTURES", (x0 + pad, y0 + int(28 * k)), ui.MUTED, int(13 * k))
-        for i, g in enumerate(valid):
+        # 右上角：有效手勢清單；正在按住的那一行黑白反轉
+        row, pad, sz = int(32 * k), int(16 * k), int(17 * k)
+        lines = [meaning(g, steps) for g in valid]
+        bw = max(ui.text_w(s, sz, 600) for s in lines) + 2 * pad
+        x1, y0 = w - int(32 * k), int(80 * k)
+        x0 = x1 - bw
+        ui.blend_rect(view, x0, y0, x1, y0 + int(36 * k) + row * len(valid) + int(8 * k), ui.INK, 0.68)
+        ui.text(view, "Gestures", (x0 + pad, y0 + int(26 * k)), ui.MUTED, int(14 * k), 600)
+        for i, (g, s) in enumerate(zip(valid, lines)):
+            yy = y0 + int(36 * k) + row * i
             on = bool(prog) and prog[0] == g
-            yy = y0 + int(44 * k) + row * i
             if on:
-                ui.blend_rect(view, x0 + 1, yy, x1 - 1, yy + row - int(2 * k), ui.GOLD, 0.12)
-                cv2.line(view, (x0 + 1, yy + int(4 * k)), (x0 + 1, yy + row - int(6 * k)), ui.GOLD, max(2, int(3 * k)))
-            ui.text(view, meaning(g, steps), (x0 + pad, yy + int(21 * k)), ui.GOLD if on else ui.SOFT, int(17 * k), 600 if on else 400)
+                ui.round_rect(view, x0 + int(6 * k), yy, x1 - int(6 * k), yy + row - int(4 * k), ui.TEXT, int(6 * k))
+            ui.text(view, s, (x0 + pad, yy + int(21 * k)), ui.INK if on else ui.SOFT, sz, 600 if on else 400)
     if prog:
         g, frac, pos = prog
-        r = int(24 * k)
-        c = (int(w - pos[0] * w / size[0]) + int(64 * k), max(int(120 * k), int(pos[1] * h / size[1]) - int(64 * k)))
-        ui.ring(view, c, r, frac, ui.GOLD)
+        r = int(22 * k)
+        c = (int(w - pos[0] * w / size[0]) + int(60 * k), max(int(110 * k), int(pos[1] * h / size[1]) - int(60 * k)))
+        ui.ring(view, c, r, frac)
         s, sz = meaning(g, steps), int(17 * k)
-        px, py = c[0] + r + int(18 * k), c[1] - int(sz * 0.8)
-        ui.pill(view, s, px, py, ui.GOLD, ui.BG, sz, 600, pad=int(16 * k), edge=ui.GOLD)
+        px, base = c[0] + r + int(18 * k), c[1] + int(6 * k)
+        ui.blend_rect(view, px - int(10 * k), c[1] - int(16 * k), px + ui.text_w(s, sz, 600) + int(10 * k), c[1] + int(16 * k),
+                      ui.INK, 0.72)
+        ui.text(view, s, (px, base), ui.TEXT, sz, 600)
     return view
 
 
@@ -221,150 +223,123 @@ def send(st, llm_model, prompt="improved", speaker=None):
         speaker.speak(st.sentence, st.zh)
 
 
-_MOTION = ui.Motion()  # 畫面用的時間狀態（錄製計時、剛確認的詞閃一下）；只影響畫面
-
-
-def _stat(view, lab, val, right, base, k):
-    """右對齊的「標籤 + 數字」；回傳左端 x。"""
-    ui.text(view, val, (right, base), ui.TEXT, int(22 * k), 700, align="right")
-    vw = ui.text_w(val, int(22 * k), 700)
-    return ui.label(view, lab, (right - vw - int(10 * k), base - int(2 * k)), ui.MUTED, int(12 * k), align="right")
+_MOTION = ui.Motion()  # 畫面用的時間狀態（錄製計時、剛確認的詞）；只影響畫面
 
 
 def _words_row(view, st, x, y, right, k, now):
-    """詞序列（改選過的詞橘色 + *、剛確認的詞閃一下）與統計；放不下時只畫最後幾個，前面用 ... 表示。"""
+    """左：已確認的詞（改選過的橘色加 *；剛確認的詞底下一條白線、0.9 秒淡掉）。右：第一名猜對、重比次數。"""
     hit, n = st.top1_hits()
-    base = y + int(16 * k)
-    tx = ui.label(view, "WORDS", (x, base), ui.MUTED, int(13 * k))
-    if hit < n:
-        ui.text(view, "*  changed by signer", (tx + int(16 * k), base), ui.ORANGE, int(14 * k), 600)
-    lx = _stat(view, "RE-SIGNED", str(st.redos), right, base + int(4 * k), k)
-    _stat(view, "TOP-1 CORRECT", f"{hit} / {n}", lx - int(26 * k), base + int(4 * k), k)
-    cy, ch, fsz, pad, gap = y + int(28 * k), int(42 * k), int(24 * k), int(14 * k), int(8 * k)
+    lab, val = int(15 * k), int(26 * k)
+    # 右邊兩個數字：小灰字標籤 + 白色數字（右對齊）
+    rx = right
+    for name, v in (("re-signed", str(st.redos)), ("top-1 correct", f"{hit} / {n}")):
+        vw = ui.text_w(v, val, 600)
+        cw = max(vw, ui.text_w(name, lab, 400))
+        ui.text(view, name, (rx, y + int(16 * k)), ui.MUTED, lab, 400, align="right")
+        ui.text(view, v, (rx, y + int(50 * k)), ui.TEXT, val, 600, align="right")
+        rx -= cw + int(32 * k)
+    ui.text(view, "Words" + ("   * = changed by signer" if hit < n else ""), (x, y + int(16 * k)), ui.MUTED, lab, 400)
+    base = y + int(50 * k)
+    room = rx - x
     if not st.words:
-        ui.text(view, "no words yet", (x, cy + int(29 * k)), ui.MUTED, int(20 * k))
+        ui.text(view, "no words yet", (x, base), ui.MUTED, val, 400)
         return
-    chips = [(it["word"].upper() + ("*" if it["rank"] != 1 else ""), it["rank"] != 1) for it in st.words]
-    widths = [ui.text_w(t, fsz, 700) + 2 * pad for t, _ in chips]
-    room, start, used = right - x, len(chips), 0
-    while start > 0 and used + widths[start - 1] + gap <= room - int(40 * k):
+    toks = [(it["word"].upper() + ("*" if it["rank"] != 1 else ""), it["rank"] != 1) for it in st.words]
+    gap = ui.text_w("  ", val, 700)
+    widths = [ui.text_w(t, val, 700) for t, _ in toks]
+    start, used = len(toks), 0
+    while start > 0 and used + widths[start - 1] + gap <= room - ui.text_w("... ", val, 700):
         start -= 1; used += widths[start] + gap
     if start > 0:  # 太多詞：前面的省略
-        x = ui.text(view, "...", (x, cy + int(29 * k)), ui.MUTED, fsz, 700) + gap
+        x = ui.text(view, "...", (x, base), ui.MUTED, val, 700) + gap
     fl = _MOTION.flash(now)
-    last = len(chips) - 1
-    for i, ((t, changed), cw) in enumerate(zip(chips[start:], widths[start:]), start):
-        edge = ui.ORANGE if changed else ui.HAIR
-        if i == last and fl > 0:  # 剛確認：外框由薄荷綠淡回原色
-            edge = ui.mix(edge, ui.MINT, fl)
-        ui.card(view, x, cy, x + cw, cy + ch, int(10 * k), ui.CARD, edge, 2 if changed or (i == last and fl > 0) else 1)
-        ui.text(view, t, (x + pad, cy + int(30 * k)), ui.ORANGE if changed else ui.TEXT, fsz, 700)
-        x += cw + gap
+    for i, ((t, changed), tw) in enumerate(zip(toks[start:], widths[start:]), start):
+        ui.text(view, t, (x, base), ui.ORANGE if changed else ui.TEXT, val, 700)
+        if i == len(toks) - 1 and fl > 0:
+            cv2.line(view, (x, base + int(8 * k)), (x + tw, base + int(8 * k)), ui.mix(ui.INK, ui.TEXT, fl), max(2, int(3 * k)))
+        x += tw + gap
 
 
 def _candidates(view, st, x, y, right, k, gestures, steps):
-    """前三名卡片：名次、詞、機率與漸層長條；手勢反白的候選金框 + 柔光。下面一行是操作提示。"""
-    gap, ch = int(14 * k), int(70 * k)
+    """前三名：大的名次數字、詞、機率（白字）與細機率條；手勢選中的那一欄黑白反轉。下面一行是操作提示。"""
+    gap, ch = int(12 * k), int(72 * k)
     cw = (right - x - 2 * gap) // 3
     for i, (c, p) in enumerate(zip(st.pending["names"], st.pending["probs"])):
         cx = x + i * (cw + gap)
         on = st.sel == i
-        if on:
-            ui.glow(view, cx, y, cx + cw, y + ch, ui.GOLD, int(14 * k), int(12 * k))
-        ui.card(view, cx, y, cx + cw, y + ch, int(14 * k), ui.CARD, ui.GOLD if on else ui.HAIR, 2 if on else 1)
-        bx, by, br = cx + int(32 * k), y + ch // 2, int(17 * k)
-        if on:
-            cv2.circle(view, (bx, by), br, ui.GOLD, -1, cv2.LINE_AA)
-        else:
-            cv2.circle(view, (bx, by), br, ui.GOLD, max(1, int(2 * k)), cv2.LINE_AA)
-        ui.text(view, str(i + 1), (bx, by + int(7 * k)), ui.DARK if on else ui.GOLD, int(19 * k), 800, align="center")
-        tx = cx + int(64 * k)
+        ui.round_rect(view, cx, y, cx + cw, y + ch, ui.TEXT if on else ui.FILL, int(8 * k))
+        fg, sub = (ui.INK, (90, 90, 90)) if on else (ui.TEXT, ui.MUTED)
+        ui.text(view, str(i + 1), (cx + int(18 * k), y + int(50 * k)), sub, int(36 * k), 300)
+        tx = cx + int(60 * k)
         pr = f"{p:.0%}"
-        ui.text(view, pr, (cx + cw - int(16 * k), y + int(34 * k)), ui.GOLD, int(22 * k), 700, align="right")
-        room = cw - int(80 * k) - ui.text_w(pr, int(22 * k), 700) - int(10 * k)
-        ui.text(view, c.upper(), (tx, y + int(34 * k)), ui.TEXT, ui.fit(c.upper(), int(26 * k), 700, room, int(14 * k)), 700)
-        ui.grad_bar(view, tx, y + int(46 * k), cw - int(80 * k), max(4, int(8 * k)), p)
+        ui.text(view, pr, (cx + cw - int(18 * k), y + int(36 * k)), fg, int(20 * k), 400, align="right")
+        room = cw - int(78 * k) - ui.text_w(pr, int(20 * k)) - int(12 * k)
+        ui.text(view, c.upper(), (tx, y + int(36 * k)), fg, ui.fit(c.upper(), int(26 * k), 700, room, int(14 * k)), 700)
+        ui.bar(view, tx, y + int(50 * k), cw - int(78 * k), max(3, int(4 * k)), p, fg, (200, 200, 200) if on else ui.TRACK)
     hint = ("press 1/2/3" + ("" if st.strict else " or Enter") + " to confirm, r = none correct, sign again")
     if gestures:
         hint = ("fingers 1/2/3 = confirm" if steps == 1 else "fingers 1/2/3 = pick, thumbs-up = confirm") + \
             ", wave = sign again   (" + hint + ")"
-    ui.text(view, hint, (x, y + ch + int(26 * k)), ui.SOFT, ui.fit(hint, int(16 * k), 400, right - x))
+    ui.text(view, hint, (x, y + ch + int(28 * k)), ui.MUTED, ui.fit(hint, int(16 * k), 400, right - x))
 
 
-def _hand_boxes(view, hands, color, k):
-    """每隻偵測到的手畫四角括號框（預覽是鏡像，x 要翻轉）。"""
-    if hands is None:
-        return
-    h, w = view.shape[:2]
-    for s in range(hands.shape[0]):
-        if np.isnan(hands[s, 0, 0]):
-            continue
-        xs, ys = (1 - hands[s, :, 0]) * w, hands[s, :, 1] * h
-        p = int(18 * k)
-        ui.corners(view, xs.min() - p, ys.min() - p, xs.max() + p, ys.max() + p, color, int(20 * k), max(2, int(2 * k)))
-
-
-def render(view, st, rec, llm_model, gestures=False, clf="GRU+Transformer avg", steps=2, hands=None):
-    """上方狀態列；下方面板：詞序列與統計、前三名卡片或 LLM 句子；手的四角框。
-    繪圖輔助在 src/aslcv/ui.py；半透明與漸層只混合需要的區塊。hands 只用來畫手的框。"""
+def render(view, st, rec, llm_model, gestures=False, clf="GRU+Transformer avg", steps=2):
+    """上方狀態列；下方面板：詞序列與統計、前三名或 LLM 句子（句子像字幕，是畫面上最大的字）。
+    繪圖輔助在 src/aslcv/ui.py；半透明只混合需要的區塊。"""
     h, w = view.shape[:2]
     k = h / 720
-    m = int(28 * k)
+    m = int(32 * k)
     now = _MOTION.update(rec, len(st.words))
-    # 手的四角框：錄製中紅、等待確認金、其他白
-    _hand_boxes(view, hands, ui.RED if rec else ui.GOLD if st.pending else (235, 235, 235), k)
-    # 上方：由深到透明的漸層，沒有硬邊
-    ui.fade_rect(view, 0, int(84 * k), ui.BG, 0.88, 0.0)
-    sz, py = int(17 * k), int(18 * k)
+    # 上方狀態列：平的半透明黑條；錄製中上緣一條紅線 + 紅點 + 秒數
+    bar_h = int(60 * k)
+    ui.blend_rect(view, 0, 0, w, bar_h, ui.INK, 0.6)
+    base = int(38 * k)
+    x = m
     if rec:
-        pulse = 0.5 + 0.5 * math.cos((now - (_MOTION.rec_t0 or now)) * 2 * math.pi / 1.2)
-        x = ui.pill(view, f"REC  {_MOTION.rec_seconds(now):4.1f}s", m, py, ui.TEXT, ui.RED, sz, 800, pad=int(14 * k),
-                    dot=ui.mix((120, 120, 255), ui.TEXT, pulse))
-        status = "recording a word"
+        cv2.rectangle(view, (0, 0), (w, max(3, int(4 * k))), ui.RED, -1)
+        cv2.circle(view, (x + int(7 * k), base - int(7 * k)), int(7 * k), ui.RED, -1, cv2.LINE_AA)
+        x = ui.text(view, f"Recording a word  {_MOTION.rec_seconds(now):.1f} s", (x + int(24 * k), base), ui.TEXT, int(20 * k), 600)
+        hint = ""
     elif st.pending:
-        x = ui.pill(view, "CONFIRM", m, py, ui.DARK, ui.GOLD, sz, 800, pad=int(14 * k))
-        status = "confirm the word"
+        x = ui.text(view, "Confirm the word", (x, base), ui.TEXT, int(20 * k), 600)
+        hint = ""
     else:
-        x = ui.pill(view, "READY", m, py, ui.MINT, None, sz, 800, pad=int(14 * k), dot=ui.MINT, edge=ui.MINT)
-        status = "space = sign a word, s = make sentence" + (" (or palms together)" if gestures else "")
-    cfg = f"{'strict' if st.strict else 'normal'} mode   ·   {clf}   ·   LLM {llm_model}"
-    csz = ui.fit(cfg, int(14 * k), 400, w // 3)
-    base = py + int(sz * 1.6 * 0.7)
-    ui.text(view, cfg, (w - m, base), ui.MUTED, csz, 400, align="right")
-    room = w - m - ui.text_w(cfg, csz) - int(24 * k) - (x + int(16 * k))
-    ui.text(view, status, (x + int(16 * k), base + int(1 * k)), ui.TEXT, ui.fit(status, int(19 * k), 600, room), 600)
-    # 下方面板：高度依內容；上緣 70 px 漸層淡入
-    pad, words_h = int(14 * k), int(78 * k)
-    pend_h = int(112 * k) if st.pending else 0
+        x = ui.text(view, "Ready", (x, base), ui.TEXT, int(20 * k), 600)
+        hint = "space = sign a word, s = make sentence" + (" (or palms together)" if gestures else "")
+    room = w - m - (x + int(20 * k))
+    if w >= 960:  # 小畫面不顯示設定，免得和狀態搶位置
+        cfg = f"{'strict' if st.strict else 'normal'} mode  ·  {clf}  ·  LLM {llm_model}"
+        csz = ui.fit(cfg, int(14 * k), 400, w // 3)
+        ui.text(view, cfg, (w - m, base), ui.MUTED, csz, 400, align="right")
+        room -= ui.text_w(cfg, csz) + int(24 * k)
+    if hint:
+        ui.text(view, hint, (x + int(20 * k), base), ui.SOFT, ui.fit(hint, int(18 * k), 400, room), 400)
+    # 下方面板：平的半透明黑底，高度依內容
+    pad, words_h = int(20 * k), int(70 * k)
+    pend_h = int(118 * k) if st.pending else 0
     lines = [s for s in (st.sentence, st.zh) if s]
-    sent_h = int(44 * k) * len(lines) + (int(10 * k) if lines else 0)
+    sent_h = int(48 * k) * len(lines) + (int(12 * k) if lines else 0)
+    if st.sentence and st.sentence.startswith("[LLM unavailable]"):
+        sent_h = int(48 * k) + int(12 * k) + int(24 * k)
     y0 = h - (pad + words_h + pend_h + sent_h + pad)
-    fz = int(56 * k)
-    ui.fade_rect(view, y0 - fz, y0 + int(10 * k), ui.BG, 0.0, 0.82)
-    ui.blend_rect(view, 0, y0 + int(10 * k), w, h, ui.BG, 0.82)
+    ui.blend_rect(view, 0, y0, w, h, ui.INK, 0.72)
     y = y0 + pad
     _words_row(view, st, m, y, w - m, k, now)
     y += words_h
     if st.pending:
-        _candidates(view, st, m, y, w - m, k, gestures, steps)
+        _candidates(view, st, m, y + int(8 * k), w - m, k, gestures, steps)
         y += pend_h
     if lines:
-        y += int(6 * k)
-        sz = int(28 * k)
-        cv2.line(view, (m, y + int(6 * k)), (m, y + int(44 * k) * len(lines) - int(4 * k)), ui.MINT, max(2, int(3 * k)), cv2.LINE_AA)
-        tx = m + int(18 * k)
+        y += int(12 * k)
         en = st.sentence
-        if en.startswith("[LLM unavailable]"):  # Ollama 連不到或不合規則：標籤 + 詞序列
-            x = ui.pill(view, "LLM unavailable", tx, y + int(8 * k), ui.ORANGE, None, int(15 * k), 700, pad=int(10 * k), edge=ui.ORANGE)
+        if en.startswith("[LLM unavailable]"):  # Ollama 連不到或不合規則：說明 + 詞序列
+            ui.text(view, "LLM unavailable, showing the confirmed words", (m, y + int(16 * k)), ui.MUTED, int(15 * k))
             rest = en[len("[LLM unavailable]"):].strip()
-            ui.text(view, rest, (x + int(14 * k), y + int(33 * k)), ui.TEXT, ui.fit(rest, sz, 600, w - m - x - int(14 * k)), 600)
+            ui.text(view, rest, (m, y + int(56 * k)), ui.TEXT, ui.fit(rest, int(32 * k), 600, w - 2 * m), 600)
         else:
-            ui.text(view, en, (tx, y + int(33 * k)), ui.MINT, ui.fit(en, sz, 700, w - m - tx), 700)
-        if st.zh:
-            y += int(44 * k)
-            ui.text(view, st.zh, (tx, y + int(33 * k)), ui.TEXT, ui.fit(st.zh, sz, 500, w - m - tx), 500)
-    if rec:  # 畫面四角的紅色括號（取代整圈紅框；最後畫，才不會被面板蓋住）
-        ui.corners(view, int(8 * k), int(8 * k), w - int(8 * k), h - int(8 * k), ui.RED, int(48 * k), max(3, int(4 * k)))
+            ui.text(view, en, (m, y + int(36 * k)), ui.TEXT, ui.fit(en, int(34 * k), 600, w - 2 * m), 600)
+            if st.zh:
+                ui.text(view, st.zh, (m, y + int(84 * k)), ui.SOFT, ui.fit(st.zh, int(30 * k), 400, w - 2 * m), 400)
     return view
 
 
@@ -463,7 +438,7 @@ def main():
             view = blank.copy()
         t0 = time.perf_counter()
         view = render(view, st, seg is not None or bool(auto and auto.recording()), a.llm_model, gestures=bool(ctl), clf=clf,
-                      steps=a.steps, hands=hands if cam else None)
+                      steps=a.steps)
         if gdraw:
             view = draw_gestures(view, *gdraw)
         timer.add(time.perf_counter() - t0)
