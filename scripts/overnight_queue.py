@@ -102,7 +102,7 @@ def alive(pid):
 
 
 def light_mode():
-    r = subprocess.run(["pgrep", "-u", "chuyi", "-f", r"agents\.py|grid5_test\.sh"], capture_output=True, text=True)
+    r = subprocess.run(["pgrep", "-u", "chuyi", "-f", r"^(\S*/)?python3? agents\.py|^(\S*/)?bash grid5_test\.sh"], capture_output=True, text=True)
     return bool(r.stdout.strip())
 
 
