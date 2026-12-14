@@ -10,6 +10,7 @@
 """
 import argparse
 import importlib.util
+import inspect
 import sys
 import time
 from pathlib import Path
@@ -75,6 +76,8 @@ def scenarios(d):
     st = S(); st.words = [dict(word="mother", rank=1, top1="mother"), dict(word="go", rank=3, top1="what"), dict(word="school", rank=1, top1="school")]
     st.sentence = "[LLM unavailable] " + " ".join(w["word"].upper() for w in st.words)
     out.append(("llm_unavailable", st, False, False, None))
+    st = S(); st.words = [dict(word="want", rank=1, top1="want"), dict(word="pizza", rank=1, top1="pizza")]
+    out.append(("just_confirmed", st, False, False, None))
     st = S(); st.words = [dict(word=w, rank=1 + (i % 3 == 2), top1=w) for i, w in enumerate(
         "i want pizza mother doctor school deaf like who what need go family pink".split())]
     out.append(("many_words", st, False, False, None))
@@ -99,16 +102,26 @@ def main():
     valid = {"await": (d.ONE, d.TWO, d.THREE, d.THUMB, d.WAVE), "idle": (d.PRAYER,)}
     print(f"{a.tag}: {a.demo}  ({w}x{h}, {a.n} 次/情境)")
     print(f"{'情境':<18}{'平均 ms':>9}{'p95 ms':>9}{'最大 ms':>9}")
+    has_hands = "hands" in inspect.signature(d.render).parameters  # 舊版 render 沒有 hands 參數
+    motion = getattr(d, "_MOTION", None)
     allt = []
     for name, st, rec, ges, gm in scenarios(d):
         prog = (d.TWO, 0.6, (0.62 * w, 0.42 * h)) if gm == "await" else None
+        hk = dict(hands=hands) if has_hands else {}
+        frame = d.draw_preview(bg, hands)  # 鏡像預覽 + 手部骨架（不計時，demo 裡也是在 render 之前畫）
         ts = []
         for _ in range(a.n):
-            view = bg.copy()
+            view = frame.copy()
             t0 = time.perf_counter()
-            if ges:
+            if motion is not None:  # 畫面的時間狀態：只有「剛確認」情境讓最後一個詞閃；錄製情境當作已錄 1.4 秒
+                motion.n_words = len(st.words) - (name == "just_confirmed")
+                motion.flash_t = -1e9
+                motion.rec_t0 = time.monotonic() - 1.4 if rec else None
+            if not has_hands and ges:  # 舊版：先畫手勢層再 render
                 view = d.draw_gestures(view, hands, (w, h), valid[gm], prog, 2)
-            view = d.render(view, st, rec, "qwen3.5:4b", gestures=ges, clf="gru + transformer avg", steps=2)
+            view = d.render(view, st, rec, "qwen3.5:4b", gestures=ges, clf="gru + transformer avg", steps=2, **hk)
+            if has_hands and ges:  # 新版：render 之後畫手勢層（與 demo.py 主迴圈相同）
+                view = d.draw_gestures(view, hands, (w, h), valid[gm], prog, 2)
             ts.append((time.perf_counter() - t0) * 1000)
         ts = np.array(ts[10:])  # 去掉暖機
         allt.append(ts)
