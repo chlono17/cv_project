@@ -1890,3 +1890,43 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
   20 次、順序、指標、決定規則都不變；已有的記錄檔不覆蓋（跳過）
 - 每次結束後由引導程式詢問備註，存到 `outputs/x7/notes.csv`（取代手寫記事本）
 - 每次開 demo 前都看一次參考影片，等於每句之前都有提示；這對一步、兩步兩種模式相同，不影響兩者的比較，報告照實寫
+
+## v2-A 詞彙規模（WLASL100→300→1000→2000）：事先登記（夜間自動執行，使用者 2026-12-15 01:46 同意；登記時間以本節的 commit 時間為準，在寫訓練程式、跑任何訓練或評估之前）
+
+**性質：v2 分析。v1（凍結的部署模型、`models/pretrain`、`models/final`、`data/reference`、session B、決策規則）完全不動；不跑 session B、不跑 `docs/llm_eval_set.csv`。**
+新模型存 `/home/chuyi/cv_project/models/v2/vocab_scale/`，輸出 `/home/chuyi/cv_project/outputs/vocab_scale/`（都不進 git）。test 只用在最後報告，不依 test 結果調任何設定。
+
+### 登記內容（照抄使用者同意的 prompt §6 A）
+- 階梯：官方 WLASL100、300、1000、2000（扣掉缺片，報告時註明不是完整 benchmark）
+- 模型：與 v1 相同的 a2d 特徵、GRU 256、Transformer 128，兩者 softmax 平均；超參數沿用 scripts/train_final.py 與 STATUS.md 記載的 v1 設定，找不到明確設定的寫進登記並標「本次訂定」
+- 預訓練：300、1000、2000 不用原預訓練（原預訓練用的是 100 詞以外的詞，和這些詞重疊）；100 跑兩組：不預訓練、沿用 models/pretrain（和 v1 對照）
+- 切分：官方 train/val/test；val 只用於 early stopping；只在 test 報告
+- 指標：per-instance top-1/5/10、per-class top-1、每個詞的 test 準確率；多個 seed 時報平均與範圍，只有 1 個 seed 時註明
+- 可驗證詞：官方 test ≥1、train ≥3、≥2 位 signer，且在已訓練的最大一階 test 上前 5 名命中；資料不夠的詞列為「資料上無法驗證」並寫原因
+- 動作幅度：每支影片手腕（左右手取較大）每幀位移總和 ÷ 肩寬，每詞取中位數；分析動作幅度與每詞準確率的關係（Spearman 相關，以及分五組的準確率），也看影片數分組的準確率
+- 執行順序（時間不夠從後面放棄）：時間估計（WLASL100 上 GRU、Transformer 各 1 epoch，只量秒數）→ 100 不預訓練 seed 0 → 300 seed 0 → 1000 seed 0 → 2000 seed 0 →
+  100 原預訓練 seed 0 → 100、300 不預訓練 seed 1、2 與 100 原預訓練 seed 1、2 → 1000、2000 seed 1、2
+
+### 細節（v1 沒有明確設定、或與 v1 不同之處）
+- **詞表與影片**：WLASL_v0.3.json 的詞順序前 N 個（官方子集定義）；影片 = `data/meta/wlasl2000_hf.csv` 中有關鍵點檔 `data/keypoints/<id>.npz` 的（缺片見 `data/meta/missing.txt`）；切分、signer 用官方欄位
+- **特徵與增強**：`FEATURE_SETS["a2d"]`、32 幀；每支影片 10 個增強版本（同 v1 `load_augmented` 的演算法，增強亂數 seed 0，所有 seed 共用）
+- **不預訓練**（100、300、1000、2000）：`TorchModel` 預設值 = 150 epoch、lr 1e-3、batch 32、AdamW（weight decay 1e-2）、OneCycle、label smoothing 0.1；
+  GRU hidden 256、2 層；Transformer d_model 128、4 層（= v1 `ablation3d.py --no-pretrain` 的路徑）。
+  v1 只跑過 GRU 不預訓練，**Transformer 不預訓練沿用同一路徑（lr 1e-3、150 epoch）：本次訂定**
+- **100 原預訓練**：`models/pretrain/rest_a2d_h256e60.pt`、`rest_a2d_tf128e60.pt`（v1 官方切分用的一般版），微調 encoder 0.3 倍學習率、100 epoch、Transformer lr 5e-4（同 v1）
+- **early stopping（本次訂定）**：v1 是固定 epoch、官方切分用 train+val 一起訓練；這次只用 train 訓練，每個 epoch 結束在 val 上算 top-1（同分取 val loss 較低者），
+  保留 val 最好的那個 epoch 的權重；OneCycle 排程仍以上面的最大 epoch 數計算，不提早中止。
+  因此 100 詞原預訓練的數字和 v1 官方切分（71.3／69.0，train+val 訓練、固定 epoch）**不能直接比**，報告時註明
+- **seed**：seed 決定初始化與 batch 順序（同 v1）；機率平均 = 兩個模型各自 val 最佳權重的 softmax 相加除以 2，不另調權重
+- **指標**：只在官方 test（有關鍵點的影片）上算。per-instance top-1/5/10；per-class top-1 = 有 test 影片的詞，各詞 test 準確率的平均；
+  每個詞的 test 準確率另存 csv。主要看機率平均，GRU、Transformer 單獨也列
+- **可驗證詞（「前 5 名命中」的定義：本次訂定）**：在已訓練的最大一階（seed 0，機率平均）上，該詞的 test 影片有 ≥ 50% 在前 5 名（只有 1 支時必須命中）。
+  資料條件（test ≥1、train ≥3、全部可用影片中 ≥2 位 signer）不符的詞列為「資料上無法驗證」並寫原因；資料條件符合但前 5 名未過的另列「模型未命中」
+- **動作幅度（本次訂定的細節）**：手腕用 **Pose 的左右手腕（landmark 15、16）**，不用 Hands 的手腕點——快速動作時 Hands 常漏抓，用它會讓大動作詞的幅度被低估，
+  而這正是要研究的情況（Pose 偵測率 99.7%）；座標乘回長寬比（x × 寬／高），裁掉頭尾休息幀（同 `preprocess` 的 trim：手出現區段前後各 2 幀），
+  Pose 缺的幀線性補值；每隻手算相鄰幀位移的總和，兩手取較大，除以肩寬（整段肩寬中位數）。每詞取全部可用影片（不分切分）的中位數
+- **幅度與影片數分析**：用已訓練的最大一階（有多個 seed 時另列 seed 平均）、機率平均；有 test 影片的詞：
+  Spearman（詞的幅度 vs 詞的 test 準確率，列 ρ、n、p 值只供描述）；依幅度五等分，各組合併的 per-instance test top-1；
+  依可用影片數分組（1、2、3–4、5–9、≥10 支）各組的 per-instance test top-1
+- 檢查：train 與 test 的 video_id 不重疊；100 原預訓練的預訓練詞與 100 詞不重疊（v1 已確認），結果異常高時再查 signer 重疊並照實寫
+- 每支模型存 `models/v2/vocab_scale/<階>_<pt|nopt>_<gru|tf>_seed<k>.pt`（state_dict、arch、mu/sd、詞表、最佳 epoch）
