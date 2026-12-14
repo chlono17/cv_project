@@ -17,7 +17,7 @@ CROSS = "cross"
 STATIC = (ONE, TWO, THREE, THUMB, PRAYER)
 
 # 事先登記的門檻（改動要記成事後變更）
-EXT, CURL = 1.5, 1.2            # 四指：指尖到手腕 / 指根到手腕
+EXT, CURL = 1.5, 1.3            # 四指：指尖到手腕 / 指根到手腕；CURL 1.2 → 1.3 是事後變更（S4 依 G1L 定案，2026-12-14）
 THUMB_EXT, THUMB_IN = 0.8, 0.5  # 拇指尖到食指根，掌長倍數
 UP = 0.5                        # 指尖比指根高（掌長倍數）
 PRAYER_CENTER, PRAYER_TIP = 0.8, 0.6

@@ -51,7 +51,9 @@ DEVS = {  # dev 資料：(session, 條件)；idle = 日常動作（誤觸）
     "G1L": [("G1L", "G1L"), ("G1idle", "idle")],
 }
 NO_TUNE = {"G1G1b": (26, 2), "G1L": (9, 1)}  # 不調：每種手勢合併 ≥ 門檻、合計認錯 ≤ 門檻
-REGISTERED = {k: getattr(G, k) for k, _ in CANDIDATES}
+# A1／A1 擴充登記值（S4 的起點）。寫死，不從 gesture.py 讀：gesture.py 的 CURL 已依 S4 改成 1.3（2026-12-14 事後變更）
+REGISTERED = dict(HOLD_S=0.5, STILL=0.6, UP=0.5, EXT=1.5, CURL=1.2, THUMB_EXT=0.8, THUMB_IN=0.5, PRAYER_CENTER=0.8,
+                  PRAYER_TIP=0.6, WAVE_AMP=0.5, WAVE_REV=3, WAVE_DET=0.8, WAVE_OPEN=0.6, FIST_HOLD_S=1.0)
 AWAIT = {"one", "two", "three", "thumb", "wave"}
 
 
