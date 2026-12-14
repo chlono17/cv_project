@@ -268,7 +268,7 @@ def main():
     cam = None if replay else LiveCapture(a.camera)
     seg, blank, ctl = None, np.zeros((720, 1280, 3), np.uint8), None
     auto, pray, was_idle = (AutoSegmenter() if a.auto_segment and cam else None), None, True
-    log = EventLog(a.log, dict(target=a.target, steps=a.steps, fist=a.fist, gestures=a.gestures, auto_segment=a.auto_segment,
+    log = EventLog(a.log, dict(target=a.target, steps=a.steps, fist=a.fist, cross=a.cross, gestures=a.gestures, auto_segment=a.auto_segment,
                                confirm=a.confirm, clf=clf, llm=a.llm_model, prompt=a.prompt))
     mode = "idle"
     while True:

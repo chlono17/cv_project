@@ -131,22 +131,25 @@ bash scripts/sync_webcam_to_server.sh
 
 - 一步（`--steps 1`）：舉 1/2/3 根手指 = 直接確認第 1/2/3 名；比讚 = 確認第 1 名
 - 兩步（`--steps 2`）：舉 1/2/3 根手指 = 框起來；比讚 = 確認框起來的（沒框 = 第 1 名）
-- 兩種都一樣：搖手 = 都不對、重比；詞與詞之間雙手合掌 = 送出
-- 握拳刪除（`--fist`）：伺服器的 X2 結果出來後會告訴你開或不開；**兩種模式要一致**
+- 兩種都一樣：**雙手食指交叉 = 都不對、重比**（搖手、`r` 鍵照常可用）；詞與詞之間雙手合掌 = 送出
+- 兩種模式都加 `--fist`（握拳刪除，D1）與 `--cross`（交叉重比；12/14 補登記，因為搖手在 G1L 只認出 1/10）
+- 門檻要是 12/14 定案的版本（`gesture.py` 的 `CURL = 1.3`），筆電同步前先確認
 
-**目標是最後送出的詞序列正確**：辨識錯了就用手指選、搖手重比，或（有開 `--fist` 時）握拳刪掉再比。
+**目標是最後送出的詞序列正確**：辨識錯了就用手指選、交叉（或搖手）重比，或握拳刪掉再比。
+
+開始前確認：`ls outputs/x7/` 裡只有 `practice_` 開頭的舊練習檔，沒有 `run01_*`（12/10 的 run01 算練習，X7 從 run01 重新開始）。
 
 每次一個指令（`<N>` 是 01～20 的流水號；`<句子>` 換成要比的句子）：
 
 ```bash
-python scripts/demo.py --gestures --steps 1 --camera 1 --log outputs/x7/run<N>_step1.csv --target "<句子>"
+python scripts/demo.py --gestures --steps 1 --fist --cross --camera 1 --log outputs/x7/run<N>_step1.csv --target "<句子>"
 ```
 
 ```bash
-python scripts/demo.py --gestures --steps 2 --camera 1 --log outputs/x7/run<N>_step2.csv --target "<句子>"
+python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outputs/x7/run<N>_step2.csv --target "<句子>"
 ```
 
-（有開握拳就在兩個指令都加 `--fist`。）每次比完、合掌送出後按 `q` 離開。順序照下表：
+每次比完、合掌送出後按 `q` 離開。順序照下表：
 
 | 流水號 | 句子 | 模式 | | 流水號 | 句子 | 模式 |
 |---|---|---|---|---|---|---|
