@@ -1877,3 +1877,16 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
   記錄檔的「重比」只記 `gesture` 或 `key`，**分不出是交叉還是搖手**，報告時照實寫
 - run 編號：12/10 的 run01 是練習（見「照實記錄」第 1 點），筆電上的舊檔已改名為 `practice_`（使用者確認中）；正式 X7 從 run01 開始
 - 筆電作業步驟同步更新：`docs/gesture_recording_guide.md` 第 4 節
+
+## X7 練習階段與引導程式：補登記（2026-12-14，使用者要求；在任何正式 X7 run 之前）
+
+- 理由：使用者不是每個詞都熟，要回頭對照句子與指令容易出錯；比錯若是因為不會比，會干擾一步／兩步的比較
+- **練習階段**（不記錄、不算 X7）：正式 run01 之前，用 `scripts/x7_run.py --practice` 依序看 9 個詞
+  （WANT、PIZZA、WHAT、COMPUTER、MOTHER、LIKE、WHO、GO、SCHOOL）的參考影片並照著比幾次；不開 demo
+- **引導程式** `scripts/x7_run.py`：照原登記的順序表逐次執行，每次開 demo 前先
+  (1) 在終端機顯示第幾次、句子、模式與該模式的操作（一步／兩步不同處標出）；
+  (2) 依序播放這句每個詞的參考影片（可重看），按 Enter 才開 demo
+- 引導程式執行的 demo 指令與 12/14 X7 補登記**完全相同**（`--gestures --steps 1|2 --fist --cross --camera 1 --log outputs/x7/runNN_stepK.csv --target "<句子>"`）；
+  20 次、順序、指標、決定規則都不變；已有的記錄檔不覆蓋（跳過）
+- 每次結束後由引導程式詢問備註，存到 `outputs/x7/notes.csv`（取代手寫記事本）
+- 每次開 demo 前都看一次參考影片，等於每句之前都有提示；這對一步、兩步兩種模式相同，不影響兩者的比較，報告照實寫
