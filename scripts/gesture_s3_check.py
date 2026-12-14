@@ -1,5 +1,7 @@
 """S3 核對 G1／G1b／G1idle（伺服器）：完整性、時間、幀數一致；遠距離（掌長）與換手（MediaPipe 左右 slot、pose 哪隻手腕舉起、手在兩肩中點哪一側）。
-不跑任何手勢判斷。用法：python scripts/gesture_s3_check.py"""
+不跑任何手勢判斷。用法：python scripts/gesture_s3_check.py
+G1L 錄完後核對（STATUS.md「G1L 慢速手勢補錄 + S4 重跑：事先登記」）：python scripts/gesture_s3_check.py --g1l
+"""
 import csv, numpy as np, cv2, sys
 from pathlib import Path
 R = Path('/home/chuyi/cv_project/data')
@@ -34,6 +36,49 @@ def check(sess):
     return out
 def side(o):  # 單手片段主要用哪個 slot
     return 0 if o['n0'] > o['n1'] else 1
+def longest_run_sec(sess, f):  # 手（任一隻）連續出現的最長時間，秒；用每幀時間戳
+    d = np.load(R/f'webcam_laptop/chuyi/session{sess}/{f}.npz'); det = (~np.isnan(d['hands'][:, :, 0, 0])).any(1)
+    ts = np.load(R/f'webcam/chuyi/session{sess}/{f}_ts.npy'); dt = float(np.median(np.diff(ts))) if len(ts) > 1 else 0.0
+    best, start = 0.0, None
+    for t, x in enumerate(list(det) + [False]):
+        if x and start is None: start = t
+        if not x and start is not None:
+            best = max(best, float(ts[t-1] - ts[start]) + dt); start = None
+    return best
+
+def g1l():  # STATUS.md「G1L 慢速手勢補錄 + S4 重跑：事先登記」的「錄完後核對」；不跑手勢判斷
+    REG = '2026-12-14 16:03:39'   # 登記 commit 27b35aa 的時間
+    G = ['one', 'two', 'three', 'thumb', 'wave', 'prayer', 'fist']
+    L = check('G1L')
+    print('\n== G1L 完整性')
+    reps = {g: sorted(o['rep'] for o in L if o['gloss'] == g) for g in G}
+    print('  段數 70：', len(L) == 70, f'（{len(L)}）；每種 rep 1~10 各一次：',
+          all(reps[g] == list(range(1, 11)) for g in G), {g: reps[g] for g in G if reps[g] != list(range(1, 11))})
+    print('  全部晚於登記', REG, '：', min(o['time'] for o in L) > REG, '；camera 全為 1：', {o['camera'] for o in L} == {'1'})
+    for o in L: o['run'] = longest_run_sec('G1L', o['file'])
+    print('\n== 時間條件：手連續出現的最長時間，每種中位數 ≥ 2.0 秒（wave ≥ 3.0）')
+    for g in G:
+        r = [o['run'] for o in L if o['gloss'] == g]; need = 3.0 if g == 'wave' else 2.0
+        print(f'  {g:6s} 中位數 {np.median(r):.2f} 秒（範圍 {min(r):.2f}～{max(r):.2f}；段落長度中位數 '
+              f'{np.median([o["sec"] for o in L if o["gloss"] == g]):.2f}）門檻 {need} → {"達到" if np.median(r) >= need else "未達到"}')
+    print('\n== 遠距離：round 8~10 掌長中位數要比 round 1~7 小')
+    for name, S in [('全部 7 種', L), ('單手（不含 prayer）', [o for o in L if o['gloss'] != 'prayer'])]:
+        a = np.nanmedian([o['palm'] for o in S if o['rep'] <= 7]); b = np.nanmedian([o['palm'] for o in S if o['rep'] >= 8])
+        print(f'  {name}：round 1~7 {a:.1f} → round 8~10 {b:.1f} 像素（{(b/a-1)*100:+.0f}%）→ {"較小" if b < a else "看不出來"}')
+    for g in G:
+        a = np.nanmedian([o['palm'] for o in L if o['gloss'] == g and o['rep'] <= 7]); b = np.nanmedian([o['palm'] for o in L if o['gloss'] == g and o['rep'] >= 8])
+        print(f'    {g:6s} {a:6.1f} → {b:6.1f}（{(b/a-1)*100:+.0f}%）')
+    print('\n== 合掌追加檢查：手出現的幀中，兩隻手都偵測到的比例（每段中位數 < 50% → 合掌多半只抓到一隻手）')
+    P = sorted([o for o in L if o['gloss'] == 'prayer'], key=lambda o: o['rep'])
+    ratio = []
+    for o in P:
+        any_ = round(o['det'] * o['T']); x = o['both'] / any_ if any_ else 0.0; ratio.append(x)
+        print(f'  r{o["rep"]:2d} 兩手 {o["both"]:3d} / 有手 {any_:3d} 幀 = {x:.0%}')
+    print(f'  中位數 {np.median(ratio):.0%} →', '合掌多半只抓到一隻手' if np.median(ratio) < 0.5 else '未達「多半只抓到一隻手」')
+
+if '--g1l' in sys.argv:
+    g1l(); sys.exit()
+
 g1, g1b, idle = check('G1'), check('G1b'), check('G1idle')
 for o in idle: pass
 print('\n== 條件核對（單手手勢 = prayer 以外；掌長 = 每段偵測到的手的掌長中位數，像素）')
