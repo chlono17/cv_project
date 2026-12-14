@@ -8,6 +8,11 @@ dev：G1（平常 140 段）、G1b（遠距離 56 段）、G1idle（10 段），
 
   nice python scripts/gesture_tune.py --jobs 16
 輸出：outputs/gesture_tune/dev_<設定>.csv、sign_<設定>.csv、summary.txt
+
+--dev G1L（STATUS.md「G1L 慢速手勢補錄 + S4 重跑：事先登記」）：決定只用 G1L 70 段（7 種 × 10，遠距離不分開報告）＋ G1idle；
+  不調 = 每種 ≥ 9/10 且認錯 ≤ 1；有改善 = 多認出 ≥ 2 段、認錯沒有增加；候選表、手語誤觸限制、貪婪合併都與原登記相同。
+  G1、G1b 只列出（登記值與最後的門檻），不參與決定。
+  nice python scripts/gesture_tune.py --jobs 16 --dev G1L --out outputs/gesture_tune_g1l
 """
 import argparse
 import io
@@ -41,7 +46,11 @@ CANDIDATES = [  # (參數, 候選值)；登記值見 gesture.py
 ]
 MIN_GAIN = 2              # 有改善：多認出 ≥ 2 段、認錯沒有增加
 AWAIT_PP, PRAYER_PP, FIST_MAX = 2.0, 1.0, 0.05
-NO_TUNE_MIN, NO_TUNE_WRONG = 26, 2  # 不調：每種手勢合併 ≥ 26/28、合計認錯 ≤ 2
+DEVS = {  # dev 資料：(session, 條件)；idle = 日常動作（誤觸）
+    "G1G1b": [("G1", "平常"), ("G1b", "遠距離"), ("G1idle", "idle")],
+    "G1L": [("G1L", "G1L"), ("G1idle", "idle")],
+}
+NO_TUNE = {"G1G1b": (26, 2), "G1L": (9, 1)}  # 不調：每種手勢合併 ≥ 門檻、合計認錯 ≤ 門檻
 REGISTERED = {k: getattr(G, k) for k, _ in CANDIDATES}
 AWAIT = {"one", "two", "three", "thumb", "wave"}
 
@@ -96,9 +105,9 @@ def run_sign(args):
     return dict(any_await=bool(fired & AWAIT), prayer="prayer" in fired, fist=fist)
 
 
-def dev_clips():
+def dev_clips(dev):
     rows = []
-    for sess, cond in (("G1", "平常"), ("G1b", "遠距離"), ("G1idle", "idle")):
+    for sess, cond in DEVS[dev]:
         log = pd.read_csv(ROOT / f"data/webcam/chuyi/session{sess}/log.csv").drop_duplicates("file", keep="last")
         for r in log.itertuples():
             rows.append((ROOT / f"data/webcam_laptop/chuyi/session{sess}/{r.file}.npz", r.gloss, int(r.rep), cond))
@@ -110,23 +119,26 @@ def cfg_name(cfg):
 
 
 class Runner:
-    def __init__(self, jobs, out):
+    def __init__(self, jobs, out, dev="G1G1b"):
         self.ex, self.out = ProcessPoolExecutor(jobs), out
-        self.dev = dev_clips()
+        self.devname, self.dev = dev, dev_clips(dev)
         sign = {n: list_clips(n) for n in ("webcam", "msasl", "wlasl")}
         sign["webcam"]["set"] = sign["webcam"].part.map({"sessionA": "webcam_A", "sessionB": "webcam_B"})
         sign["msasl"]["set"], sign["wlasl"]["set"] = "msasl", "wlasl"
         self.sign = pd.concat(sign.values(), ignore_index=True)
         self.cache_dev, self.cache_sign = {}, {}
 
-    def dev_eval(self, cfg):
+    def dev_eval(self, cfg, dev=None):
+        """dev 不指定 = 用來決定的 dev；指定別的（例如 G1L 模式下的 G1G1b）= 只列出，檔名加前綴。"""
         n = cfg_name(cfg)
-        if n not in self.cache_dev:
-            res = list(self.ex.map(run_dev, [(p, g, cfg) for p, g in zip(self.dev.path, self.dev.gloss)], chunksize=4))
-            df = pd.concat([self.dev.drop(columns="path"), pd.DataFrame(res)], axis=1)
-            df.to_csv(self.out / f"dev_{n}.csv", index=False)
-            self.cache_dev[n] = df
-        return self.cache_dev[n]
+        key = n if dev in (None, self.devname) else f"{dev}_{n}"
+        if key not in self.cache_dev:
+            clips = self.dev if dev in (None, self.devname) else dev_clips(dev)
+            res = list(self.ex.map(run_dev, [(p, g, cfg) for p, g in zip(clips.path, clips.gloss)], chunksize=4))
+            df = pd.concat([clips.drop(columns="path"), pd.DataFrame(res)], axis=1)
+            df.to_csv(self.out / f"dev_{key}.csv", index=False)
+            self.cache_dev[key] = df
+        return self.cache_dev[key]
 
     def sign_eval(self, cfg):
         n = cfg_name(cfg)
@@ -146,17 +158,20 @@ def dev_score(df):
 
 def print_dev(df, title):
     g = df[df.cond != "idle"]
-    print(f"\n-- {title}：每種手勢認出（平常 /20、遠距離 /8、合併 /28）；認錯、漏掉；觸發時間中位數（秒）")
+    conds = list(dict.fromkeys(g.cond))
+    split = len(conds) > 1
+    print(f"\n-- {title}：每種手勢認出（{'、'.join(conds)}{'、合併' if split else ''}）；認錯、漏掉；觸發時間中位數（秒）")
     for k in GESTS:
-        a, b = g[(g.gloss == k) & (g.cond == "平常")], g[(g.gloss == k) & (g.cond == "遠距離")]
         ab = g[g.gloss == k]
+        parts = "  ".join(f"{c} {(ab[ab.cond == c].outcome == 'hit').sum():2d}/{(ab.cond == c).sum()}" for c in conds) if split else ""
         wrong = ab[ab.outcome == "wrong"].trig.value_counts()
-        print(f"  {k:6s} 平常 {(a.outcome == 'hit').sum():2d}/20  遠距離 {(b.outcome == 'hit').sum()}/8  合併 {(ab.outcome == 'hit').sum():2d}/28"
+        print(f"  {k:6s} {parts}{'  合併 ' if split else ''}{(ab.outcome == 'hit').sum():2d}/{len(ab)}"
               f"  認錯 {(ab.outcome == 'wrong').sum():2d}{'（' + '、'.join(f'{x} {c}' for x, c in wrong.items()) + '）' if len(wrong) else ''}"
               f"  漏掉 {(ab.outcome == 'miss').sum():2d}  時間 {ab[ab.outcome == 'hit'].t.median():.2f}")
     s = dev_score(df)
-    print(f"  合計認出 {s['hit']}/196（平常 {(g[g.cond == '平常'].outcome == 'hit').sum()}/140、遠距離 {(g[g.cond == '遠距離'].outcome == 'hit').sum()}/56）、"
-          f"認錯 {s['wrong']}、漏掉 {s['miss']}；G1idle 誤觸 {s['idle_false']}/10")
+    detail = "（" + "、".join(f"{c} {(g[g.cond == c].outcome == 'hit').sum()}/{(g.cond == c).sum()}" for c in conds) + "）" if split else ""
+    print(f"  合計認出 {s['hit']}/{len(g)}{detail}、"
+          f"認錯 {s['wrong']}、漏掉 {s['miss']}；G1idle 誤觸 {s['idle_false']}/{(df.cond == 'idle').sum()}")
     idle = df[df.cond == "idle"]
     if (idle.outcome == "false").any():
         print("  G1idle 誤觸：" + "、".join(f"idle_{r.rep}（等待 {r.trig_await or '-'}／閒置 {r.trig_idle or '-'}）"
@@ -186,9 +201,13 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--jobs", type=int, default=16)
     ap.add_argument("--out", default=str(ROOT / "outputs/gesture_tune"))
+    ap.add_argument("--dev", default="G1G1b", choices=list(DEVS), help="用來決定的 dev（預設 = 12/10 的 G1＋G1b）")
     a = ap.parse_args()
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    R, buf = Runner(a.jobs, out), io.StringIO()
+    if any(out.iterdir()):
+        sys.exit(f"{out} 已經有檔案；換一個 --out，不覆蓋舊的結果")
+    NO_TUNE_MIN, NO_TUNE_WRONG = NO_TUNE[a.dev]
+    R, buf = Runner(a.jobs, out, a.dev), io.StringIO()
     with redirect_stdout(buf):
         base_dev = R.dev_eval({})
         print_dev(base_dev, "登記值")
@@ -198,11 +217,14 @@ def main():
         base_sign = R.sign_eval({})
         print(f"\n手語誤觸（登記值，至少觸發一次的片段比例）：{fmt_sign(base_sign)}")
         print("  檢查：應與 A1／X2 相同（webcam A+B 等待 14.33%、MS-ASL 25.00%、WLASL 15.4%；握拳 A 2.67%、MS-ASL 0.89%、WLASL 0.50%）")
+        n_per = len(g[g.gloss == GESTS[0]])
+        print(f"\n==== dev = {a.dev}（每種 {n_per} 段，共 {len(g)} 段）")
+        cfg = {}
         if min(per.values()) >= NO_TUNE_MIN and b["wrong"] <= NO_TUNE_WRONG:
-            print(f"\n==== 判定：每種手勢合併都 ≥ {NO_TUNE_MIN}/28、認錯 {b['wrong']} ≤ {NO_TUNE_WRONG} → **不調**，門檻維持登記值")
+            print(f"\n==== 判定：每種手勢合併都 ≥ {NO_TUNE_MIN}/{n_per}、認錯 {b['wrong']} ≤ {NO_TUNE_WRONG} → **不調**，門檻維持登記值")
         else:
             low = [k for k, v in per.items() if v < NO_TUNE_MIN]
-            print(f"\n==== 判定：要調（低於 {NO_TUNE_MIN}/28：{('、'.join(f'{k} {per[k]}' for k in low)) or '無'}；認錯 {b['wrong']}）")
+            print(f"\n==== 判定：要調（低於 {NO_TUNE_MIN}/{n_per}：{('、'.join(f'{k} {per[k]}' for k in low)) or '無'}；認錯 {b['wrong']}）")
             print("\n候選（一次改一個）：認出、認錯、漏掉、G1idle 誤觸；與登記值比")
             best = {}
             for k, v in CANDIDATES:
@@ -237,6 +259,11 @@ def main():
                 print(f"\n手語誤觸（新門檻）：{fmt_sign(R.sign_eval(cfg))}")
             else:
                 print("\n==== 在候選範圍內調不出來，門檻維持登記值")
+        if a.dev == "G1L":
+            print("\n==== 只列出、不參與決定：G1（平常）、G1b（遠距離）、G1idle")
+            print_dev(R.dev_eval({}, "G1G1b"), "G1／G1b，登記值")
+            if cfg:
+                print_dev(R.dev_eval(cfg, "G1G1b"), f"G1／G1b，最後的門檻 {cfg_name(cfg)}")
     (out / "summary.txt").write_text(buf.getvalue(), encoding="utf-8")
     print(buf.getvalue())
 
