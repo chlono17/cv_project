@@ -137,6 +137,17 @@ bash scripts/sync_webcam_to_server.sh
 
 **目標是最後送出的詞序列正確**：辨識錯了就用手指選、交叉（或搖手）重比，或握拳刪掉再比。
 
+**建議用引導程式**（12/14 補登記）：先練習，再逐次跑；指令、順序與下面完全相同，每次開 demo 前會說明一步／兩步的操作並播放要比的詞的參考影片，結束後問備註（存到 `outputs/x7/notes.csv`）。
+
+```bash
+python scripts/x7_run.py --practice   # 練習階段：9 個詞的參考影片，照著比幾次（不記錄）
+python scripts/x7_run.py              # 正式：從還沒做的那一次開始；中途按 q 可暫停，下次接著做
+python scripts/x7_run.py --dry-run    # 看 20 次的指令與進度
+python scripts/x7_run.py --redo 05    # 某一次當掉要重跑（舊檔改名保留）
+```
+
+不用引導程式時照下面手動跑。
+
 開始前確認：`ls outputs/x7/` 裡只有 `practice_` 開頭的舊練習檔，沒有 `run01_*`（12/10 的 run01 算練習，X7 從 run01 重新開始）。
 
 每次一個指令（`<N>` 是 01～20 的流水號；`<句子>` 換成要比的句子）：
