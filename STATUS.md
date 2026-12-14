@@ -1854,3 +1854,26 @@ bash scripts/sync_webcam_to_server.sh
 - 登記寫「若 G1c 漏抓率過高，依 G1c 調整或維持搖手為主」，但沒有定義「過高」。這次**沒有調整**；
   對照搖手在 G1L 只認出 1/10，交叉 16/20 是目前比較可用的重比手勢（兩者資料不同、各只有 1 人，這只是描述）
 - 限制：20 段、1 人；dev 資料，真正的漏抓率要看 G2（G2 要加入 `cross`）
+
+## X7 補登記：兩種模式都加 `--cross`（2026-12-14，使用者決定；登記時間以本節的 commit 時間為準，在正式跑 X7 run01 之前）
+
+- 原因：S4（G1L）搖手只認出 1/10，照現在的規則搖手幾乎觸發不了重比；G1c 交叉抓到 16/20
+- **X7 一步、兩步兩種模式都加 `--cross`**：三個都不對 = 雙手食指交叉或 `r` 鍵；搖手照常可用。兩種模式也都加 `--fist`（D1）
+- 指令：
+
+```bash
+python scripts/demo.py --gestures --steps 1 --fist --cross --camera 1 --log outputs/x7/run<N>_step1.csv --target "<句子>"
+```
+
+```bash
+python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outputs/x7/run<N>_step2.csv --target "<句子>"
+```
+
+- 門檻：S4 定案版（`gesture.py` `CURL = 1.3`）；筆電要先同步到含 commit `d6f07bc` 的程式
+- **其他照原登記**（「A1 擴充」X7 一節）：5 個 demo 句 × 2 輪 × 2 種模式 = 20 次、順序表、按鍵切段、指標、決定規則條件 2（一步的最終錯詞數 ≤ 兩步）都不變
+- 註明：G1c 的「交叉成形前先觸發 1/20」（先觸發 one）在**一步模式會直接誤加一個詞**，兩步模式只會反白。
+  X7 的最終錯詞數會反映這一點（一步模式可能因此多錯詞或多一次刪除），這是一步模式的代價之一，不另外扣除
+- 記錄檔：`demo.py` 的 meta 列加上 `cross=`（只多記一個欄位，不影響任何判斷），用來確認每次都有開 `--cross`；
+  記錄檔的「重比」只記 `gesture` 或 `key`，**分不出是交叉還是搖手**，報告時照實寫
+- run 編號：12/10 的 run01 是練習（見「照實記錄」第 1 點），筆電上的舊檔已改名為 `practice_`（使用者確認中）；正式 X7 從 run01 開始
+- 筆電作業步驟同步更新：`docs/gesture_recording_guide.md` 第 4 節
