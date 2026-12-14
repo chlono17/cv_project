@@ -1756,3 +1756,15 @@ bash scripts/sync_webcam_to_server.sh
 2. **違反資料不上傳的規則**：12/3～12/14 之間，為了核對，曾把 `data/webcam/` 的 `log.csv`、`rejects.csv`（G1、G1b、G1idle、G1c）
    與 `outputs/x7/run01_step1.csv` 複製到 Claude 雲端環境讀取。內容只有段名、幀數、時間、鏡頭編號，**沒有影片和關鍵點**。
    這違反「`data/`、`outputs/` 不上傳到任何外部服務」的規則；**副本已刪除**（使用者確認）。今後核對一律在 cguhpc2 的 session 裡做
+3. **筆電 `models/final` 是舊版模型，不是凍結版**（使用者告知，2026-12-14）
+   - 發現：12/10 約 15:15 第一次跑 X7 run01 時，`demo.py` 啟動的 sha256 檢查擋下（`models/final/gru_demo30_a2d.pt` 與凍結點 `29da7170…` 不同，停止）
+   - 舊檔：GRU `184eaf88…`、Transformer `4a91c6d3…`，檔案時間 9/27 13:30、14:31。STATUS.md 沒有記錄這兩個雜湊值
+     （9/27 記錄過的是排除參考影片後的 `2a3bb741…`／`69e48b97…`，以及凍結點的 `29da7170…`／`328dba68…`），
+     推測是排除參考影片之前的最早版本，**無法確認**
+   - 處理：約 15:20 把舊檔備份到筆電 `models/final_pre_what_0927/`（資料夾名稱取得不精確，照原樣保留），
+     再從伺服器 `rsync at:cv_project/models/final`，`shasum` 確認為 `29da7170…`、`328dba68…`。**現在筆電用的是凍結版**
+   - 用舊模型跑過的：10/28～10/29 筆電上的 demo（`outputs/demo_runs/`）；12/3 `webcam_record.py --self-check` 的「部署模型推論」。
+     這些都**不是登記過的評估**，STATUS.md、報告草稿都沒有引用 `outputs/demo_runs/` 的結果；若之後要引用，必須註明是舊模型
+   - 不受影響：X7 run01 是換成凍結版之後才跑成功的（且已作廢、算練習）；X8 `bench_latency`（12/4）量延遲，與權重數值無關
+     （前提是舊版與凍結版架構相同，未逐一確認）；`bench_llm` 不用辨識模型；G1、G1b、G1idle、G1c 只有錄影與抽關鍵點
+   - 所有登記過的辨識評估（webcam session A／B、MS-ASL、A1-2 自動切段等）都在伺服器上用凍結版跑，不受影響
