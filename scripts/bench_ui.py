@@ -10,7 +10,6 @@
 """
 import argparse
 import importlib.util
-import inspect
 import sys
 import time
 from pathlib import Path
@@ -102,12 +101,11 @@ def main():
     valid = {"await": (d.ONE, d.TWO, d.THREE, d.THUMB, d.WAVE), "idle": (d.PRAYER,)}
     print(f"{a.tag}: {a.demo}  ({w}x{h}, {a.n} 次/情境)")
     print(f"{'情境':<18}{'平均 ms':>9}{'p95 ms':>9}{'最大 ms':>9}")
-    has_hands = "hands" in inspect.signature(d.render).parameters  # 舊版 render 沒有 hands 參數
+    after = hasattr(d, "_MOTION")  # 新版：手勢層在 render 之後畫；master 版是之前
     motion = getattr(d, "_MOTION", None)
     allt = []
     for name, st, rec, ges, gm in scenarios(d):
         prog = (d.TWO, 0.6, (0.62 * w, 0.42 * h)) if gm == "await" else None
-        hk = dict(hands=hands) if has_hands else {}
         frame = d.draw_preview(bg, hands)  # 鏡像預覽 + 手部骨架（不計時，demo 裡也是在 render 之前畫）
         ts = []
         for _ in range(a.n):
@@ -117,10 +115,10 @@ def main():
                 motion.n_words = len(st.words) - (name == "just_confirmed")
                 motion.flash_t = -1e9
                 motion.rec_t0 = time.monotonic() - 1.4 if rec else None
-            if not has_hands and ges:  # 舊版：先畫手勢層再 render
+            if not after and ges:  # 舊版：先畫手勢層再 render
                 view = d.draw_gestures(view, hands, (w, h), valid[gm], prog, 2)
-            view = d.render(view, st, rec, "qwen3.5:4b", gestures=ges, clf="gru + transformer avg", steps=2, **hk)
-            if has_hands and ges:  # 新版：render 之後畫手勢層（與 demo.py 主迴圈相同）
+            view = d.render(view, st, rec, "qwen3.5:4b", gestures=ges, clf="gru + transformer avg", steps=2)
+            if after and ges:  # 新版：render 之後畫手勢層（與 demo.py 主迴圈相同）
                 view = d.draw_gestures(view, hands, (w, h), valid[gm], prog, 2)
             ts.append((time.perf_counter() - t0) * 1000)
         ts = np.array(ts[10:])  # 去掉暖機
