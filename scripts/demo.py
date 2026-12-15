@@ -11,6 +11,9 @@
   python scripts/demo.py --gestures --log outputs/x7/run01.csv --target "WANT PIZZA"   # X7：自動記錄事件
   python scripts/demo.py --llm-model qwen2.5:7b --prompt current   # LLM 備案：舊的部署設定（只出英文）
   python scripts/demo.py --gestures --auto-segment --speak --camera 1   # 上台：免鍵盤 + 念出句子（macOS say，先英文再繁中）
+  python scripts/demo.py --model-set v2 --camera 1   # v2：2000 詞、6 個模型機率平均（sha256 檢查），顯示前 5 名、按 1～5 確認
+  python scripts/demo.py --model-set v2 --v2-vocab verifiable   # v2：只在 778 個可驗證詞裡選（其他詞機率設 0）
+不加 --model-set（= v1）時，行為與 v2 功能加入前完全相同。
 
 按鍵：空白 = 開始/結束比一個詞　Enter/1/2/3 = 確認　r = 前三名都不對，丟掉重比（畫面記一次）　d = 刪掉上一個詞
       s = 送出（LLM 造句）　c = 清空重來　q = 離開
@@ -51,6 +54,7 @@ from aslcv.segment import AutoSegmenter, is_active  # noqa: E402
 from aslcv.preprocess import preprocess  # noqa: E402
 from aslcv.sentence import make_sentence, make_sentence_v2  # noqa: E402
 from aslcv.speech import Speaker  # noqa: E402
+from aslcv.v2 import predict_kp  # noqa: E402
 from msasl_eval import FROZEN_SHA, sha256  # noqa: E402
 from webcam_eval import MODELS, load_model, softmax  # noqa: E402
 
@@ -119,13 +123,14 @@ def draw_gestures(view, hands, size, valid, prog, steps):
 class DemoState:
     """與畫面無關的狀態（方便在沒有螢幕的環境測試）。"""
 
-    def __init__(self, strict=False):
+    def __init__(self, strict=False, k=3):
         self.strict, self.words, self.pending, self.sentence, self.zh = strict, [], None, None, None
+        self.k = k  # 顯示幾個候選：v1 = 3，v2 = 5
         self.redos = 0  # 前三名都不對、丟掉重比的次數
         self.sel = None  # 手勢反白的候選（只用於顯示；確認時才算數）
 
     def set_pending(self, names, probs):
-        self.pending = dict(names=list(names[:3]), probs=[float(p) for p in probs[:3]])
+        self.pending = dict(names=list(names[:self.k]), probs=[float(p) for p in probs[:self.k]])
         self.sentence, self.zh, self.sel = None, None, None
 
     def confirm(self, k):
@@ -179,6 +184,22 @@ def predict(models, kp):
     return np.array(next(iter(models.values()))[4])[order], p[order]
 
 
+def load_v2_set(which="all"):
+    """v2：6 個模型（all）或 seed 0 的 2 個；sha256 與登記不同就停止。"""
+    from aslcv.v2 import SEED0, load_v2
+    try:
+        return load_v2(SEED0 if which == "seed0" else None)
+    except ValueError as e:
+        sys.exit(str(e))
+
+
+def v2_mask(models):
+    """只在 778 個可驗證詞裡選：docs/v2_verifiable_words.csv 的詞為 True。"""
+    import pandas as pd
+    ok = set(pd.read_csv(ROOT / "docs/v2_verifiable_words.csv").gloss)
+    return np.array([g in ok for g in next(iter(models.values()))[4]])
+
+
 def top3(st):
     return " | ".join(f"{c} {p:.2f}" for c, p in zip(st.pending["names"], st.pending["probs"]))
 
@@ -224,7 +245,8 @@ def render(view, st, rec, llm_model, gestures=False, clf="GRU+Transformer avg", 
                 cv2.rectangle(view, (x - 6, h - 100), (x + tw + 6, h - 65), (0, 255, 255), 2)
             cv2.putText(view, txt, (x, h - 75), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
             x += cv2.getTextSize(txt + "   ", cv2.FONT_HERSHEY_SIMPLEX, 0.8, 2)[0][0]
-        hint = ("press 1/2/3" + ("" if st.strict else " or Enter") + " to confirm, r = none correct, sign again")
+        keys = "/".join(str(i + 1) for i in range(len(st.pending["names"])))
+        hint = (f"press {keys}" + ("" if st.strict else " or Enter") + " to confirm, r = none correct, sign again")
         if gestures:
             hint = ("fingers 1/2/3 = confirm" if steps == 1 else "fingers 1/2/3 = pick, thumbs-up = confirm") + \
                 ", wave = sign again   (" + hint + ")"
@@ -259,11 +281,24 @@ def main():
     ap.add_argument("--speak", action="store_true", help="LLM 造好句子後用 macOS 的 say 念出來（先英文、再繁中；預設關）")
     ap.add_argument("--en-voice", default="Samantha", help="--speak 的英文聲音（say -v '?' 可列出）")
     ap.add_argument("--zh-voice", default="Meijia", help="--speak 的繁中聲音（台灣中文：Meijia）")
+    ap.add_argument("--model-set", default="v1", choices=["v1", "v2"], help="v2 = 2000 詞模型、前 5 名；預設 v1 行為不變")
+    ap.add_argument("--v2-models", default="all", choices=["all", "seed0"], help="v2：6 個模型（all）或 seed 0 的 2 個")
+    ap.add_argument("--v2-vocab", default="all", choices=["all", "verifiable"], help="v2：2000 詞裡選（all）或只在 778 個可驗證詞裡選")
     a = ap.parse_args()
-    model = load_models(a.model)
+    v2 = a.model_set == "v2"
+    if v2:
+        if a.model:
+            ap.error("--model 只用在 v1")
+        model = load_v2_set(a.v2_models)
+        mask = v2_mask(model) if a.v2_vocab == "verifiable" else None
+        classify = lambda m, kp: predict_kp(m, kp, mask)  # noqa: E731
+    else:
+        model, classify = load_models(a.model), predict
     speaker = Speaker(True, a.en_voice, a.zh_voice) if a.speak else None
     clf = " + ".join(model) + (" avg" if len(model) > 1 else " only")
-    st = DemoState(strict=a.confirm == "strict")
+    if v2:
+        clf = f"v2 {len(model)} models avg" + (", 778 words" if a.v2_vocab == "verifiable" else ", 2000 words")
+    st = DemoState(strict=a.confirm == "strict", k=5 if v2 else 3)
     replay = sorted(Path(a.replay).glob("*.npz")) if a.replay else None
     cam = None if replay else LiveCapture(a.camera)
     seg, blank, ctl = None, np.zeros((720, 1280, 3), np.uint8), None
@@ -297,7 +332,7 @@ def main():
                         kp = dict(hands=np.stack(h_), hand_score=np.stack(s_), pose=np.stack(p_),
                                   fps=np.float32((len(t_) - 1) / max(t_[-1] - t_[0], 1e-6)),
                                   size=np.array((frame.shape[1], frame.shape[0]), np.float32))
-                        st.set_pending(*predict(model, kp))
+                        st.set_pending(*classify(model, kp))
                         log("pending", "await", top3(st), st)
                     g = pray.update(hands, now) if auto.recording() else None  # 錄的時候只看合掌
                     if g == PRAYER:
@@ -337,7 +372,7 @@ def main():
         if key == ord(" ") and st.pending is None:
             if replay:  # 重播：直接載入下一段
                 if replay:
-                    kp = dict(np.load(replay.pop(0))); st.set_pending(*predict(model, kp))
+                    kp = dict(np.load(replay.pop(0))); st.set_pending(*classify(model, kp))
                     log("pending", "await", top3(st), st)
             elif seg is None:
                 if not (auto and auto.recording()):  # 自動切段正在錄：空白鍵不另開一段
@@ -345,7 +380,7 @@ def main():
             else:
                 s, seg = seg, None
                 if len(s) >= 5:
-                    st.set_pending(*predict(model, s.kp((frame.shape[1], frame.shape[0]))))
+                    st.set_pending(*classify(model, s.kp((frame.shape[1], frame.shape[0]))))
                     log("pending", "await", top3(st), st)
                 else:
                     log("seg_short", "idle", len(s), st)
@@ -353,7 +388,7 @@ def main():
             word = st.pending["names"][0] if st.pending else ""
             if st.confirm(None):
                 log("confirm", mode, f"key #1 {word}", st)
-        elif key in (ord("1"), ord("2"), ord("3")):
+        elif key in tuple(ord(str(i)) for i in range(1, st.k + 1)):
             k = key - ord("1"); word = st.pending["names"][k] if st.pending else ""
             if st.confirm(k):
                 log("confirm", mode, f"key #{k + 1} {word}", st)
@@ -364,7 +399,7 @@ def main():
             if st.delete_last():
                 log("delete", mode, "key", st)
         elif key == ord("c"):
-            st = DemoState(strict=st.strict); log("clear", mode, "key", st)
+            st = DemoState(strict=st.strict, k=st.k); log("clear", mode, "key", st)
         elif key == ord("s") and st.words and st.pending is None:
             send(st, a.llm_model, a.prompt, speaker); log("send", mode, st.sentence, st)
         elif key == ord("q"):

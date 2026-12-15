@@ -2167,3 +2167,22 @@ Hand Keypoints 資料集在 `/home/chuyi/datasets/hand-keypoints/`（都不進 g
   （伺服器 CPU 4 執行緒參考值：6 個模型 33 ms、seed 0 的 2 個模型 13 ms）
 - 超過 200 ms：替代方案 = 只用 seed 0 的 GRU + Transformer；使用者在最終 session 前決定。選了替代方案，評估也用同一組模型，6 個模型列為次要
 - 最終 session 不顯示辨識結果，速度不影響主要結果
+
+### v2 驗證：抽樣與工具（2026-12-15，登記 `f159180` 之後）
+
+- 抽樣（`scripts/v2_verify_prep.py --sample`，seed 20261215；`docs/v2_verify_words.csv`）：
+  - 正式 50 詞（session 順序）：bedroom、a lot、room、manage、wallet、find、lesson、snowman、help、know、big、most、homework、next、promise、pants、
+    information、secret、italy、russia、skinny、insurance、culture、environment、volunteer、very、dusk、idea、meat、letter、grammar、reason、lazy、
+    receive、come、pig、which、motivate、graduation、hawaii、make、polar bear、owl、transfer、quiet、cry、opinion、ask、frog、necklace
+  - 備用（依序）：them、government、night、pizza、neutral、cool、carrot、hurt、work、tomato；練習：but、interrupt、farmer、aunt、near
+  - "a lot"、"polar bear" 的詞名有空格，檔名也有空格（程式用參數清單傳，沒有問題）
+- 參考影片（`--reference`，`data/reference_v2/`，65 支）：正式 50 詞中 **val 44、train 6**、備用 val 8／train 2、練習 val 4／train 1；
+  寬 < 480 的 13 支（該詞沒有更大的影片）。train 參考組只有 6 詞，分組報告時這組的信賴區間會很寬
+- 工具（不加新參數時 v1 行為不變；`tests/test_v2_verify.py` 檢查，原有測試全部通過）：
+  - `src/aslcv/v2.py`：v2 模型載入（sha256 檢查）、6 個模型機率平均、可選只在 778 詞裡選
+  - `scripts/webcam_record.py --model-set v2`：參考影片改用 `data/reference_v2`、同一詞連續錄、`--practice-first`（先練習不錄）、
+    `--edge-check`（取景檢查）、`--show-pred`（前 5 名，只在練習 session）
+  - `scripts/demo.py --model-set v2`：2000 詞、前 5 名、按 1～5 確認；`--v2-vocab verifiable` 只在 778 詞裡選；`--v2-models seed0` 備案
+  - `scripts/v2_verify_run.py`：`--practice`、`--review`、`--decide`、正式、`--redo`、`--dry-run`、`--bench`、`--self-check`
+  - `docs/v2_verifiable_words.csv`：778 個可驗證詞（demo 的 `--v2-vocab verifiable` 用）
+- 還沒做：伺服器端的評估程式（最終 session 之後才需要，依登記第 7 點寫）
