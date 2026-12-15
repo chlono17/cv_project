@@ -2199,3 +2199,11 @@ Hand Keypoints 資料集在 `/home/chuyi/datasets/hand-keypoints/`（都不進 g
   ```
   錄完送回伺服器：`rsync -av /Users/angelochen/cv_project/data/webcam/chuyi/sessionv2practice /Users/angelochen/cv_project/data/webcam/chuyi/sessionv2final at:/home/chuyi/cv_project/data/webcam/chuyi/`、
   `rsync -av /Users/angelochen/cv_project/outputs/v2_verify/ at:/home/chuyi/cv_project/outputs/v2_verify/`
+- 伺服器端程式（2026-12-15，**最終 session 的評估還沒跑、也還沒有資料**）：`scripts/v2_verify_eval.py`
+  - `--check-practice`：練習 session 送回後檢查。15 段是否齊全、log.csv 的 camera、伺服器重抽的幀數與 log.csv／_ts.npy 是否一致、
+    重抽後偵測率 ≥ 20%、長度 ≥ 1 秒、解析度 1280×720、取景（手貼邊與主手出畫面的幀比例，與 session A 對照）、座位記錄、筆電速度；
+    練習詞的前 5 名只用來確認工具、不計分。「手貼邊幀超過 5% 就建議調整座位」是本次訂定的提示門檻（登記只寫「雙手在畫面內」），只是建議
+  - 不加參數：最終 session 的正式評估，照登記第 7 點；`final_eval/summary.txt` 已存在就拒絕重跑（只評估一次）；
+    沒有 final_words.csv、decisions.csv 或沒有片段時拒絕執行
+  - 單元測試 `tests/test_v2_eval.py`（通過規則、缺片段算沒命中、Wilson、只在 778 詞裡選的名次、沒有資料時拒絕且不寫檔）；
+    `--check-practice` 另用暫存資料夾與一支 WLASL 影片模擬過，流程跑得通
