@@ -4,6 +4,8 @@
 - GRU 5 折：等 GPU 0 上沒有使用者的程序、連續 ≥ 5 分鐘才上 GPU，一次一折；跑到一半使用者程序出現就停掉、之後重跑（不搶 GPU）。
   原本到 16:00 GPU 還沒空過就改在 CPU 跑；使用者 2026-12-15 15:1x 指示「繼續等 GPU」→ 取消（GRU_CPU_FALLBACK = None）
 - 重開佇列時，上次還在跑、程序還活著的工作會被接手（不重開）；程序已結束的，看輸出檔有沒有產生判斷完成與否
+- 2026-12-15 16:3x：使用者的 GPU 實驗改成「等伺服器上沒有任何 aslcv 的 Python 程式（含排隊中的）才開始」→ 第 5 節（改進版）
+  不在這一輪做（DEFER_AUG = True）：彙整與第 4 節重算完佇列就結束、讓出 GPU；3(a)「支持」時，等使用者的實驗跑完再另外執行
 - 同一折兩個模型都好了就合併；5 折都合併後：彙整（第 2、3(a) 節）→ 重算第 4 節 → 只有 3(a)「支持」時才做改進版（第 5 節）
 - CPU 執行緒合計不超過 12（核心數的四分之一）；一律 nice -n 19；不碰 GPU 1
 用 nohup setsid 執行；狀態 outputs/speed_audit/queue_state.json、進度 progress.md、log logs/；重開會接著做。
@@ -21,6 +23,7 @@ OUT = Path("/home/chuyi/cv_project/outputs/speed_audit")
 LOG, STATE, PROG = OUT / "logs", OUT / "queue_state.json", OUT / "progress.md"
 PY = "/home/chuyi/.conda/envs/aslcv/bin/python"
 FREE_SECONDS, CPU_CAP = 300, 12
+DEFER_AUG = True  # 第 5 節延後：這一輪不做，讓使用者的 GPU 實驗先跑
 GRU_CPU_FALLBACK = None  # 使用者指示繼續等 GPU，不改用 CPU
 
 
@@ -143,9 +146,16 @@ def main():
             n = j["name"]
             if status(n) != "pending":
                 continue
-            if any(status(d) in ("failed", "skipped") for d in j.get("deps", [])):
+            if any(status(d) in ("failed", "skipped", "deferred") for d in j.get("deps", [])):
+                if any(status(d) == "deferred" for d in j.get("deps", [])):
+                    st[n] = dict(status="deferred", note="前置工作延後"); continue
                 st[n] = dict(status="skipped", note="前置工作沒有完成"); progress(f"跳過 {n}：前置工作沒有完成"); continue
             if any(status(d) != "done" for d in j.get("deps", [])):
+                continue
+            if j.get("gated") and DEFER_AUG:
+                if status(j.get("deps", ["summary"])[0]) == "done" or j["name"] == "prep_aug":
+                    st[n] = dict(status="deferred", note=f"3(a) 判定「{verdict()}」；第 5 節延後，等使用者的 GPU 實驗跑完再另外執行")
+                    progress(f"延後 {n}（3(a) 判定「{verdict()}」）")
                 continue
             if j.get("gated") and not verdict().startswith("支持"):
                 if verdict():
@@ -173,7 +183,7 @@ def main():
             else:
                 cpu_used += j["threads"]
         save()
-        if all(status(j["name"]) in ("done", "failed", "skipped") for j in JOBS):
+        if all(status(j["name"]) in ("done", "failed", "skipped", "deferred") for j in JOBS):
             progress("佇列結束"); break
         time.sleep(30)
 
