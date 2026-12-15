@@ -4,6 +4,9 @@
 真值：每張圖每隻看得到的手的手腕與中指根部（手掌長 = 兩點距離）；status = no_hand 表示沒有手；unsure 的圖不算。
 預測：MediaPipe = outputs/yolo_eval/mp/<id>.npz（VIDEO 模式，與 v1 相同）該幀；YOLO = outputs/yolo_eval/<tag>/video/<id>.npz 該幀（conf 0.25）。
 配對：真值手與預測手依手腕距離一對一配對（距離小的先配），距離 ≤ 1 個真值手掌長才算抓到（與指標 1 的門檻相同）。
+範圍（標註前記錄）：偵測率分兩種算——全部 200 張、只算 in_model_range 的幀（scripts/yolo_model_range.py：
+  依實際前處理，幀落在「手出現區段前後各 2 幀」的裁切範圍內才會進入模型）。標註時不依這點挑圖。
+另外列出按 x（無法判斷）的張數與四類的分布。
 指標（每個模型，全部與四類分開，95% Wilson 信賴區間）：
   - 偵測率 = 抓到的真值手／真值手；多報 = 沒配到真值的預測手數（含 no_hand 的圖）
   - 手腕誤差（抓到的手）÷ 真值手掌長：中位數與四分位距
@@ -50,10 +53,16 @@ def main():
     a = ap.parse_args()
     ann = pd.read_csv(a.annotations)
     key = pd.read_csv(OUT / "annotate/key.csv", dtype={"video_id": str}).set_index("image")
+    assert "in_model_range" in key, "先跑 scripts/yolo_model_range.py"
     total = len(pd.read_csv(OUT / "annotation/frames_blind.csv"))
     status = ann.groupby("image").status.first()
     L = [f"v2-B 真值版指標（{a.tag}）：已標 {len(status)}/{total} 張；有手 {int((status == 'hands').sum())}、"
-         f"沒有手 {int((status == 'no_hand').sum())}、看不清楚（不算） {int((status == 'unsure').sum())}", ""]
+         f"沒有手 {int((status == 'no_hand').sum())}、看不清楚（x，不算） {int((status == 'unsure').sum())}", ""]
+    ux = status[status == "unsure"].index
+    L.append("== 按 x 的張數與分布：" + "、".join(f"{c} {int((key.loc[ux, 'category'] == c).sum())}/{int((key.category == c).sum())}"
+                                         for c in CATS) + f"；in_model_range 內 {int(key.loc[ux, 'in_model_range'].sum())}、"
+             f"外 {int((~key.loc[ux, 'in_model_range'].astype(bool)).sum())}")
+    L.append("")
     rows, fp = [], []
     for img, g in ann.groupby("image"):
         if g.status.iloc[0] == "unsure":
@@ -69,25 +78,28 @@ def main():
                 if d <= palm[i]:
                     matched[i] = d / palm[i]
             for i in range(len(gw)):
-                rows.append(dict(image=img, category=k.category, model=model, hand=i, found=i in matched,
+                rows.append(dict(image=img, category=k.category, in_model_range=bool(k.in_model_range), model=model, hand=i, found=i in matched,
                                  wrist_err_palm=matched.get(i, np.nan)))
-            fp.append(dict(image=img, category=k.category, model=model, n_pred=len(pw), false_pos=len(pw) - len(matched)))
+            fp.append(dict(image=img, category=k.category, in_model_range=bool(k.in_model_range), model=model, n_pred=len(pw),
+                           false_pos=len(pw) - len(matched)))
     d, f = pd.DataFrame(rows), pd.DataFrame(fp)
     d.to_csv(OUT / f"{a.tag}/gt_hands.csv", index=False)
-    for model in ["mediapipe", "yolo"]:
-        L.append(f"== {model}")
-        for cat in ["全部"] + CATS:
-            x = d[(d.model == model) & ((d.category == cat) | (cat == "全部"))]
-            y = f[(f.model == model) & ((f.category == cat) | (cat == "全部"))]
-            q = x.wrist_err_palm.quantile([.25, .5, .75]).values if x.found.any() else [np.nan] * 3
-            L.append(f"   {cat:7s} 偵測率 {fmt(int(x.found.sum()), len(x))}；手腕誤差中位數 {q[1]:.3f}（{q[0]:.3f}–{q[2]:.3f}）手掌長；"
-                     f"多報 {int(y.false_pos.sum())} 隻（{len(y)} 張）")
-        L.append("")
+    for scope, dd, ff in [("全部標註圖", d, f), ("只算 in_model_range", d[d.in_model_range], f[f.in_model_range])]:
+        for model in ["mediapipe", "yolo"]:
+            L.append(f"== {model}（{scope}）")
+            for cat in ["全部"] + CATS:
+                x = dd[(dd.model == model) & ((dd.category == cat) | (cat == "全部"))]
+                y = ff[(ff.model == model) & ((ff.category == cat) | (cat == "全部"))]
+                q = x.wrist_err_palm.quantile([.25, .5, .75]).values if x.found.any() else [np.nan] * 3
+                L.append(f"   {cat:7s} 偵測率 {fmt(int(x.found.sum()), len(x))}；手腕誤差中位數 {q[1]:.3f}（{q[0]:.3f}–{q[2]:.3f}）手掌長；"
+                         f"多報 {int(y.false_pos.sum())} 隻（{len(y)} 張）")
+            L.append("")
     dr = status[status.index.isin(key[key.category == "dropped"].index)]
     L.append("== 掉幀類（MediaPipe 在這一幀漏抓、前後 2 幀有抓到）")
     L.append(f"   真值裡這一幀確實有手：{fmt(int((dr == 'hands').sum()), int(dr.isin(['hands', 'no_hand']).sum()))}")
-    x = d[(d.model == "yolo") & (d.category == "dropped")]
-    L.append(f"   真值版救回率（真值手中 YOLO 抓到的）：{fmt(int(x.found.sum()), len(x))}")
+    for scope, dd in [("全部", d), ("in_model_range", d[d.in_model_range])]:
+        x = dd[(dd.model == "yolo") & (dd.category == "dropped")]
+        L.append(f"   真值版救回率（真值手中 YOLO 抓到的；{scope}）：{fmt(int(x.found.sum()), len(x))}")
     L.append("   注意：掉幀類每張圖可能有兩隻真值手，其中一隻 MediaPipe 本來就有抓到；"
              "MediaPipe 在掉幀類的偵測率是「該幀所有真值手」的結果，不是只算漏掉的那隻")
     txt = "\n".join(L)

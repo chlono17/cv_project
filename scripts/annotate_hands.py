@@ -8,9 +8,15 @@
   python scripts/annotate_hands.py --pack      # outputs/yolo_eval/annotate/ → outputs/yolo_eval/annotation/（images/、frames_blind.csv）
 筆電（標註）：
   python scripts/annotate_hands.py             # 預設讀 outputs/yolo_eval/annotation/
-每張圖：每隻看得到的手，先點「手腕」（紅點）、再點「中指根部」（藍點，中指和手掌相接的關節），兩點一隻手；
-  Enter／n = 存檔換下一張　0 = 這張看不到任何手　x = 看不清楚、無法判斷　u = 復原上一點　b = 回上一張　q = 離開
-  手只露出一部分、被擋住但能判斷位置的，照樣標；完全判斷不了的按 x。
+每張圖：每隻要標的手，先點「手腕」（紅點）、再點「中指根部」（藍點），兩點一隻手；
+  Enter／n = 存檔換下一張　0 = 這張沒有要標的手　x = 整張無法判斷　u = 復原上一點　b = 回上一張　q = 離開
+標註標準（2026-12-15 標註開始前記錄，STATUS.md「v2-B 人工標註」；每張圖都用同一套標準，不因為類別或位置挑圖）：
+  - 只標比手語者的手
+  - 看得出是手、大概在哪就標（含動作拖影、部分遮擋）
+  - 手掌一半以上在畫面內就標；看不到的點標在推測的位置，或最近的畫面邊緣
+  - 只露出指尖、或完全看不到的手不標
+  - 手腕 = 手掌與前臂交界的中點；中指根部 = 中指的掌指關節
+  - 整張無法判斷才按 x；單張超過 30 秒還無法決定就按 x
 結果：<dir>/annotations.csv（image, status, hand, wrist_x, wrist_y, mcp_x, mcp_y；座標為原圖像素），隨時可中斷、下次接著標。
 """
 import argparse
@@ -20,6 +26,7 @@ import shutil
 from pathlib import Path
 
 FIELDS = ["image", "status", "hand", "wrist_x", "wrist_y", "mcp_x", "mcp_y"]
+RULES = __doc__.split("標註標準")[1].split("結果：")[0].strip()  # 啟動時印出標註標準
 SRC = Path("outputs/yolo_eval/annotate")      # 伺服器：yolo_mediapipe.py --annot 的輸出（含分類，不給標註者看）
 DST = Path("outputs/yolo_eval/annotation")    # 打包後要同步到筆電的資料夾
 MAX_W, MAX_H = 1280, 760                      # 顯示視窗上限（原圖從 288×192 到 1920×1080 都有）
@@ -71,6 +78,7 @@ def annotate(d):
     cv2.namedWindow(win)
     cv2.setMouseCallback(win, lambda e, x, y, f, p: pts.append((x / view["scale"], y / view["scale"]))
                          if e == cv2.EVENT_LBUTTONDOWN else None)
+    print(RULES)
     print(f"已標 {len(done)}/{len(images)}，從第 {i + 1} 張開始")
     while 0 <= i < len(images):
         img = cv2.imread(str(d / "images" / images[i]))
