@@ -1964,3 +1964,92 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
   (2) 佇列的輕量模式判斷原本會把 session 自己的監控指令當成 agents.py，使用者程式 02:44 結束但佇列 02:59 才開工（02:54 修正，commit `bcd4771`）；
   (3) worktree 放在 `/home/chuyi/overnight_1215_worktrees/`（不在 runner 的 session 資料夾，避免 session 結束被清掉）；
   (4) 外洩檢查是額外補做的（依 prompt §10「結果異常時檢查外洩」），不改登記的指標
+
+## v2-B YOLO 能不能救回 MediaPipe 掉幀：事先登記（夜間自動執行，使用者 2026-12-15 01:46 同意；登記時間以本節的 commit 時間為準，在任何訓練或評估之前）
+
+**性質：v2 分析。v1（凍結的部署模型、`models/pretrain`、`models/final`、`data/reference`、session B、決策規則）完全不動；不改 aslcv 環境。**
+YOLO 用另建的 conda 環境 `~/.conda/envs/aslcv-yolo`；模型存 `/home/chuyi/cv_project/models/yolo/`，輸出 `/home/chuyi/cv_project/outputs/yolo_eval/`，
+Hand Keypoints 資料集在 `/home/chuyi/datasets/hand-keypoints/`（都不進 git、不上傳；不開 W&B、Hugging Face、Ultralytics Platform/HUB）。
+
+### 登記內容（照抄使用者同意的 prompt §6 B）
+- 不做「YOLO 直接辨識手語」（YOLO 一次看一張圖，手語是時間序列），只在報告中說明原因
+- 模型：Ultralytics YOLO26n-pose，從官方 pose 權重開始，在 Hand Keypoints 資料集上訓練，imgsz 640；訓練最晚 07:00 結束（用 Ultralytics 的 time 參數，或依第一個 epoch 的時間推算 epochs）；驗證集只用來選最後的權重。時間有剩才訓練 YOLO26s-pose
+- 評估影片：依 A 線的動作幅度定義，從 WLASL100 選幅度最大的 10 個詞（一定包含 pizza；pizza 不在 WLASL100 就額外加入）和幅度最小的 10 個詞，每詞最多 5 支影片。需要原始影片；找不到 WLASL 原始影片就改用 data/reference 的影片（只讀）並註明
+- MediaPipe：照 v1 設定（src/aslcv/keypoints.py），在 aslcv 環境跑
+- 指標 1 掉幀救回率：某隻手在第 t 幀 MediaPipe 沒抓到，但前、後 2 幀內都有抓到 → 視為「手應該在」，用前後幀內插手腕位置；YOLO 在該幀有偵測、且手腕點距內插位置 ≤ 1 個手掌長（手腕到中指根部，取前後幀平均）→ 算救回。報告救回率與 95% Wilson 信賴區間、樣本數
+- 指標 2 動作模糊耐受度：從 MediaPipe 雙手都抓到的幀抽樣，沿手的移動方向加合成動作模糊（核長 0、9、17、25、33 像素），比較兩者偵測率隨模糊下降的情形；關鍵點誤差以手掌長正規化，參考答案是各自在未模糊幀的結果
+- 指標 3 一致性：兩者都抓到的幀上，YOLO 與 MediaPipe 21 點的中位誤差（手掌長正規化）
+- 指標 4 速度：只在 GPU 0 完全沒有工作時量（第一次完全空閒時，最晚 08:30～08:45），batch 1、暖機 20 幀、量 200 幀，GPU 與 CPU 各一次
+- 判定（事先寫死）：救回率 ≥ 50% 且信賴區間下界 ≥ 30%，同時一致性中位誤差 ≤ 0.2 手掌長 →「值得在 v2 用 YOLO 補關鍵點」；救回率信賴區間上界 < 30% →「不值得」；其他 →「無法判斷，需要人工標註」
+- 人工標註今晚不做：抽 200 幀（掉幀、快速、模糊、正常各 50），存清單並寫一支本機標註小工具，等使用者白天標
+
+### 細節（本次訂定）
+- **環境隔離**：Ultralytics 設定檔用 `YOLO_CONFIG_DIR=/home/chuyi/cv_project/models/yolo/config`（不寫使用者家目錄的全域設定），裝完立刻 `yolo settings sync=False`；
+  datasets_dir、runs_dir、weights_dir 都設到上面的位置。安裝前後各存一次 aslcv 的 `pip freeze`，有任何不同就停止 B 線
+- **訓練**：`yolo26n-pose.pt` → `hand-keypoints.yaml`（Ultralytics 官方，21 點，點的順序與 MediaPipe 相同）；imgsz 640；其餘超參數用 Ultralytics 預設；
+  `time` = 開始時距 07:00 的小時數減 10 分鐘（含驗證與存檔的餘裕）；workers ≤ 8；GPU 記憶體不足時 batch 減半重試一次；
+  最後權重 = Ultralytics 依驗證集 fitness 選的 `best.pt`（驗證集只做這件事）。
+  **已知偏誤**：Hand Keypoints 的標註本身是用 MediaPipe 產生的，YOLO 學的是「MediaPipe 會怎麼標」：指標 3（一致性）對 YOLO 有利，
+  且 MediaPipe 抓不到的手（快速、模糊）在訓練資料裡可能本來就少——這正是要測的，報告照實寫
+- **評估影片**：詞的幅度用 A 線定義（Pose 手腕、裁休息幀、÷ 肩寬、每支影片兩手取大、每詞取中位數），在 WLASL100 全部可用影片上算；
+  幅度最大 10 詞（pizza 不在其中就加成第 11 個）、最小 10 詞；每詞取有原始影片（`data/raw/hf_wlasl`，只讀）且有關鍵點的影片，依 video_id 排序取前 5 支（不看任何偵測結果）
+- **MediaPipe**：用 `src/aslcv/keypoints.py` 的 `Extractor`（VIDEO 模式，同 v1）在 aslcv 環境對評估影片重跑，與 `data/keypoints/` 既有檔核對；
+  若到時仍是輕量模式不能跑 MediaPipe，改用 `data/keypoints/` 既有的同設定輸出並註明
+- **YOLO 推論**：每幀單獨推論，imgsz 640、conf 0.25（Ultralytics 預設）；有框就算「有偵測」，手腕 = 第 0 點，不看點的信心值
+- **指標 1 細節**：手的身分用 MediaPipe 的 slot（Left／Right 標籤）；「前、後 2 幀內」= t−1 或 t−2 有抓到、且 t+1 或 t+2 有抓到，各取離 t 最近的一幀做線性內插；
+  手掌長用這兩幀的像素長度平均；該幀任一個 YOLO 框的手腕點在 1 個手掌長內就算救回。全部影片的全部幀都算（不裁休息幀）。
+  另外分列大幅度組、小幅度組、pizza
+- **指標 2 細節**：每支影片從 MediaPipe（VIDEO 模式）雙手都抓到的幀中隨機抽最多 3 幀（seed 0）；移動方向 = 兩手中位移較大那隻手的手腕從 t−1 到 t+1 的方向
+  （位移 < 1 像素時用水平方向）；模糊 = 該方向長度 k 的線性核、整張圖卷積。每張圖都單獨偵測：MediaPipe 用同一個模型檔的 IMAGE 模式（`num_hands=2`，
+  獨立的單張圖不適合用帶追蹤的 VIDEO 模式），YOLO 同上。偵測率 = 抓到的手數（最多 2）／2，列 Wilson 信賴區間與樣本數；
+  關鍵點誤差 = 與自己在 k=0 結果配對（手腕最近）後 21 點距離的中位數 ÷ 自己 k=0 的手掌長，只算 k=0 有抓到的手
+- **指標 3 細節**：影片幀上 MediaPipe（VIDEO 模式）有抓到的每隻手，配對該幀手腕最近的 YOLO 框；21 點距離的中位數 ÷ MediaPipe 手掌長；
+  報告全部手的中位數、四分位距與樣本數
+- **指標 4 細節**：GPU 0 沒有任何程序時才量（量之前看 `nvidia-smi`）；用評估影片的幀；YOLO GPU、YOLO CPU（torch 執行緒 8）、MediaPipe CPU（Hands、Hands+Pose，VIDEO 模式同部署）；
+  batch 1、暖機 20 幀、量 200 幀，列每幀毫秒的中位數與平均。若訓練好的權重還沒有，就先用官方 `yolo26n-pose.pt`（架構相同，只差輸出點數）量並註明，有空閒時再用訓練後權重量一次
+- **判定用的數字**：指標 1 的全部掉幀（不分組）救回率與 Wilson 95% 信賴區間、指標 3 的全部中位誤差；大／小幅度組、pizza 只描述。
+  有 YOLO26s 時以 YOLO26n 為主要判定（登記的主要模型），26s 只描述
+- **人工標註清單**：掉幀（指標 1 的實例）、快速（MediaPipe 手腕每幀位移最大的幀）、模糊（Laplacian 變異數最低的幀）、正常（雙手都抓到、位移與模糊都在中位數附近）各 50 幀，
+  seed 0 抽樣、每支影片每類最多 2 幀；幀圖與清單存 `outputs/yolo_eval/annotate/`（有人臉，不進 git）；本機標註工具 `scripts/annotate_hands.py`
+
+### v2-B 結果（2026-12-15，`scripts/yolo_metrics.py` → `outputs/yolo_eval/n640/summary.txt`、`metric1_instances.csv`、`metric2.csv`、`metric3_hands.csv`；速度 `outputs/yolo_eval/speed.csv`）
+
+- **一句話：依登記規則判定「不值得」在 v2 用 YOLO 補關鍵點。** MediaPipe 漏抓的幀，YOLO 只救回 9.9%（30/302，95% CI 7.0–13.8%，上界 < 30%）。
+  而且 YOLO 在這些手語影片上連 MediaPipe 抓得到的手都只抓到約三分之一，模糊時也掉得比 MediaPipe 更快
+- 時間軸：GPU 0 在 02:44 空出（使用者 agents.py 結束），佇列 02:59 開工（佇列判斷 bug 晚了 15 分鐘，見 v2-A 結果的偏離）；
+  YOLO26n-pose 訓練 03:01～06:51（time 參數 3.82 小時，70 epoch）；推論與指標 06:52～06:55；速度量測 02:59 與 06:55
+- 訓練結果（Hand Keypoints 驗證集，只用來選 best.pt）：框 mAP50-95 0.893、關鍵點 mAP50-95 0.796
+- 評估影片：WLASL100 幅度最大 10 詞 + pizza（pizza 幅度 2.16，不在最大 10 詞內，依登記加成第 11 個）、最小 10 詞，每詞 5 支，共 105 支（全部有原始影片，不需要用 `data/reference`）。
+  MediaPipe 在 aslcv 環境用 `keypoints.py` 重跑，與 `data/keypoints/` 核對：幀數全部相同、偵測有無一致 98.3～100%（平均 99.98%）
+
+| 指標 | 結果 | 樣本數 |
+|---|---|---|
+| 1 掉幀救回率（全部，判定用） | **9.9%**（95% CI 7.0–13.8%） | 302 個掉幀（79 支影片） |
+| 　大幅度組／小幅度組／pizza | 9.5%（6.2–14.4）／10.8%（6.1–18.3）／12.5%（2.2–47.1） | 200／102／8 |
+| 　該幀 YOLO 有任何偵測 | 25.2%（20.6–30.4%） | 302 |
+| 3 一致性：21 點中位誤差（手掌長，判定用） | **0.303**（四分位 0.168–0.657）；手腕 0.235 | 1,894 隻手‧幀 |
+| 　大幅度組／小幅度組／pizza | 0.220／0.350／0.203 | 707／1,187／50 |
+| 　MediaPipe 抓到的手中 YOLO 也抓到 | 32.7%（31.5–33.9%） | 5,795 |
+| 2 偵測率，模糊核長 0／9／17／25／33 | MediaPipe 91.9／75.0／59.0／48.8／41.3%；YOLO 27.3／16.9／12.2／8.4／5.5% | 每格 344 隻手（172 幀） |
+| 2 關鍵點誤差（對自己未模糊的結果） | MediaPipe 0.058／0.087／0.113／0.138；YOLO 0.041／0.066／0.098／0.096 | 只算有抓到的手 |
+| 4 速度（batch 1、每幀中位數 ms） | YOLO26n GPU 7.8、CPU 34.6；MediaPipe Hands 39.4、Hands+Pose 77.3（06:55，訓練後權重） | 200 幀 |
+| 4 速度（第一次，官方權重） | YOLO26n GPU 8.2、CPU 34.0；MediaPipe Hands 29.7、Hands+Pose 53.4（02:59） | 200 幀 |
+
+- 判定：救回率 CI 上界 13.8% < 30% → **「不值得」**（一致性 0.303 也超過 0.2 的門檻）
+- 為什麼這麼差（檢查過、不是程式錯誤；只描述，沒有改任何設定）：各解析度的影片都一樣低（288×192 到 1920×1080，YOLO 每支影片平均每幀 0～0.53 個框、整體 0.32 個；MediaPipe 整體每幀 0.90 隻手，含頭尾休息幀），
+  有偵測時信心中位數只有 0.45。最可能是**資料差異**：Hand Keypoints 多是手部近拍，WLASL 是上半身、手小且常和臉、身體重疊。
+  指標 2 也一樣：有抓到時 YOLO 的點和自己一致，但模糊後抓到的比例掉得比 MediaPipe 快
+- 對「pizza 這類大動作詞難認」的意義：(1) A 線的幅度定義下 pizza 其實**不是大動作詞**（2.16，WLASL100 中偏小）；
+  (2) 大幅度組的掉幀救回率和小幅度組一樣低（9.5% vs 10.8%），YOLO 救不回快速動作的掉幀；
+  (3) A 線 2000 詞上動作幅度和每詞準確率幾乎無關（ρ ≈ 0.05）。所以 pizza 難認比較不像是「動作大、關鍵點掉了」，要從別的方向找原因（例如手形、和 candy／yes 的相似）
+- 不做「YOLO 直接辨識手語」：YOLO 一次只看一張圖，手語的意思在連續的動作裡（例如 want 和 what 手形相近、靠動作區分），單張圖無法表達時間序列
+- **沒做的**：YOLO26s-pose（登記 26n 的 time 用到 06:50，26s 來不及在 07:00 前訓練，佇列依規則標「未執行」）；人工標註（依登記今晚不做）
+- 人工標註清單已備好：`outputs/yolo_eval/annotate/frames.csv` 與 200 張幀圖（掉幀、快速、模糊、正常各 50；有人臉，不進 git）；
+  工具 `scripts/annotate_hands.py`（本機視窗：點手腕、再點中指根部；Enter 存、0 沒有手、x 看不清楚）。
+  依判定規則，結果已經是「不值得」而不是「無法判斷」，標註不是必要的；要不要標由使用者決定
+- **偏離與補充**：(1) 模糊測試的 MediaPipe 用 IMAGE 模式（登記時已寫）；(2) 模糊圖的「模糊」類標註幀用手腕附近的 Laplacian 變異數相對同一支影片的中位數來挑（影片畫質差很多）；
+  (3) 指標 3 的配對是一對一貪婪配對（手腕最近的先配），避免兩隻 MediaPipe 手配到同一個 YOLO 框；
+  (4) 速度量測時伺服器 CPU 負載約 31～35（其他使用者的程式），CPU 數字兩次差到 30～45%，只能當大概；GPU 量測前 GPU 0 沒有任何程序；
+  (5) 06:55 指標出來之前，曾用訓練中途的權重在 3 支影片上測試程式能不能跑完（暫存資料夾、沒看數字、已刪除）
+- aslcv 環境：安裝 aslcv-yolo 前後 pip freeze 完全相同（`outputs/yolo_eval/aslcv_freeze_before.txt`、`aslcv_freeze_after.txt`）；
+  Ultralytics 設定在 `models/yolo/config`（sync=False、整合功能全關），沒有上傳任何東西
