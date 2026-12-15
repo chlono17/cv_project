@@ -2186,3 +2186,16 @@ Hand Keypoints 資料集在 `/home/chuyi/datasets/hand-keypoints/`（都不進 g
   - `scripts/v2_verify_run.py`：`--practice`、`--review`、`--decide`、正式、`--redo`、`--dry-run`、`--bench`、`--self-check`
   - `docs/v2_verifiable_words.csv`：778 個可驗證詞（demo 的 `--v2-vocab verifiable` 用）
 - 還沒做：伺服器端的評估程式（最終 session 之後才需要，依登記第 7 點寫）
+- 筆電同步（**都在筆電上執行**，`at` = 伺服器；不用 `--delete`）：程式碼放在伺服器 `outputs/v2_verify/laptop_code/`（commit `4311a25` 的檔案），
+  sha256 清單 `outputs/v2_verify/laptop_manifest.sha256`（144 個檔：7 個程式／詞表、6 個模型、65 支參考影片 × mp4/npz 與 reference.csv）
+  ```
+  mkdir -p /Users/angelochen/cv_project/models/v2/vocab_scale /Users/angelochen/cv_project/outputs/v2_verify
+  rsync -av at:/home/chuyi/cv_project/outputs/v2_verify/laptop_code/ /Users/angelochen/cv_project/
+  rsync -av --include='2000_nopt_*' --exclude='*' at:/home/chuyi/cv_project/models/v2/vocab_scale/ /Users/angelochen/cv_project/models/v2/vocab_scale/
+  rsync -av at:/home/chuyi/cv_project/data/reference_v2 /Users/angelochen/cv_project/data/
+  rsync -av at:/home/chuyi/cv_project/outputs/v2_verify/laptop_manifest.sha256 /Users/angelochen/cv_project/outputs/v2_verify/
+  cd /Users/angelochen/cv_project && shasum -a 256 -c outputs/v2_verify/laptop_manifest.sha256 | grep -v ': OK$'   # 沒有輸出 = 全部相符
+  python tests/test_v2_verify.py && python scripts/v2_verify_run.py --dry-run && python scripts/v2_verify_run.py --self-check
+  ```
+  錄完送回伺服器：`rsync -av /Users/angelochen/cv_project/data/webcam/chuyi/sessionv2practice /Users/angelochen/cv_project/data/webcam/chuyi/sessionv2final at:/home/chuyi/cv_project/data/webcam/chuyi/`、
+  `rsync -av /Users/angelochen/cv_project/outputs/v2_verify/ at:/home/chuyi/cv_project/outputs/v2_verify/`
