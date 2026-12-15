@@ -2219,3 +2219,12 @@ Hand Keypoints 資料集在 `/home/chuyi/datasets/hand-keypoints/`（都不進 g
   空白不算記錄，`--practice` 結束時空白會要求重填，另加 `--position` 可單獨重新記錄；最終 session 開始前同樣檢查
 - 依登記（練習時確認雙手在畫面內，不在就調整座位或鏡頭距離）：最終 session 前要調整座位，並再練一輪確認。
   工具加 `--practice --practice-session v2practice2`（另存資料夾，不覆蓋第一輪）與 `--check-practice --session v2practice2`；練習不計分
+
+### v2 驗證：第二輪練習（v2practice2，調整座位後）檢查結果（2026-12-15，`outputs/v2_verify/practice_check_v2practice2.txt`）
+
+- 檔案 15/15、camera 1、被拒 0；重抽幀數與 log.csv、_ts.npy 15/15 一致；1280×720、30 fps；偵測率 0.89～0.96；筆電 6 個模型 14.5 ms
+- 取景（第一輪 → 第二輪，session A 對照）：主手 Pose 手腕在畫面外的幀 17.5% → **8.3%**（A 6.4%）；偵測到的手貼邊 9.4% → **5.9%**（A 7.0%）。
+  貼邊全部在畫面下緣；還超過 5% 的段：farmer_2 30%、farmer_3 17%、farmer_1 12%、but_1 9%、but_3 8%、interrupt_2 7%（FARMER 比到最低處時碰到下緣）
+- 判斷：取景已和 session A 同一個水準，第一輪的問題（手從下緣大量跑出去）已改善；FARMER 最低處仍會碰到下緣，手腕在畫面內 93～95% 的幀
+- 座位描述只寫「有」：不是空白、所以程式沒擋，但沒辦法照著坐回同一個位置；最終 session 前需要用 `--position` 寫成實際的描述
+- 備註：NEAR 使用者記錄「右手擋住左手、MediaPipe 沒偵測到」（練習詞，不計分；NEAR 三段的辨識名次 397～626）
