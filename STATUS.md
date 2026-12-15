@@ -2087,3 +2087,83 @@ Hand Keypoints 資料集在 `/home/chuyi/datasets/hand-keypoints/`（都不進 g
   - 拿到筆電：`rsync -av at:/home/chuyi/cv_project/outputs/yolo_eval/annotation /Users/angelochen/cv_project/outputs/yolo_eval/`
   - 標註：在 `/Users/angelochen/cv_project` 執行 `python outputs/yolo_eval/annotation/annotate_hands.py --dir outputs/yolo_eval/annotation`
   - 標完送回：`rsync -av /Users/angelochen/cv_project/outputs/yolo_eval/annotation/annotations.csv at:/home/chuyi/cv_project/outputs/yolo_eval/annotation/`
+
+## v2 webcam 驗證：事先登記（使用者 2026-12-15 同意草稿並指定 A、B 與取景規則；登記時間以本節的 commit 時間為準，在抽樣、產生參考影片、錄任何 v2 影片之前）
+
+**問題**：v2 的 2000 詞模型在 WLASL 上「可驗證」的 778 個詞（`outputs/vocab_scale/verifiable_words_2000.csv` 中 status = 可驗證），
+換成使用者自己用 webcam 照參考影片比，**有多少比例認得出來**？
+**性質**：v2 分析。v1（`models/final`、30 詞、`data/reference`、session B、決策規則）完全不動；demo.py、webcam_record.py 不加新參數時行為與現在相同。
+錄製者是不會手語的組員、照參考影片模仿（同 session A/B）；結果代表「新手照參考影片比」，不能解讀成對 ASL 使用者的辨識率。
+
+### 1. 抽樣（本節 commit 之後才執行）
+- 母體：778 個可驗證詞，依 `gloss_idx`（WLASL 詞序）排序
+- 亂數：`numpy.random.default_rng(20261215)`，先 `permutation(778)`：前 50 個 = **正式詞**、第 51～60 個 = **備用詞**（依順序）、
+  第 61～65 個 = **練習詞**（不計分）；接著同一個亂數產生器再 `permutation(50)` 決定正式 session 的詞順序
+- 輸出：`docs/v2_verify_words.csv`（只有詞名、角色、順序，進 git）、`outputs/v2_verify/sample.csv`
+
+### 2. 參考影片（`scripts/make_reference.py` 的挑法；**val 優先**）
+- 每詞一支：**先在 val 影片中挑**，該詞沒有 val 影片才從 train 挑（val 沒有拿來訓練，只用來挑 epoch；train 影片模型看過，模仿它比可能偏高）
+- 挑法：寬 ≥ 480 優先，再取「至少一隻手」偵測率最高者，並列取解析度較高者；只看畫質與偵測率，不看辨識結果
+- 每詞在 `data/reference_v2/reference.csv` 記錄來源（val／train）；結果**另外分「val 參考」「train 參考」兩組報告**
+- 輸出 `data/reference_v2/<gloss>.mp4`、`<gloss>.npz`（關鍵點，自我檢查與筆電速度用）、`reference.csv`（不進 git）
+
+### 3. 替換規則
+- 只在**最終 session 開始之前**、而且只依參考影片本身判斷：參考影片看不清楚，或使用者無法照著比（需要道具、動作在畫面外、需要第二個人等）
+- 被換掉的詞依備用詞順序遞補，原因寫進 `outputs/v2_verify/replacements.csv`（詞、原因、時間）並記在 STATUS.md
+- 檢查方式：`v2_verify_run.py --review` 依序播 50 + 10 支參考影片，逐詞按 ok 或寫原因；這時看不到任何辨識結果
+- 備用詞用完仍不足 50 詞：照實報告實際詞數，不再抽
+
+### 4. 模型
+- 2000 詞、3 個 seed × GRU 256／Transformer 128，共 6 個模型的 softmax 平均（夜間 v2-A 的不預訓練模型，`models/v2/vocab_scale/`）；
+  啟動時檢查 sha256，不同就停止（`src/aslcv/v2.py`）
+
+| 檔案 | sha256 |
+|---|---|
+| 2000_nopt_gru_seed0.pt | 57c3f7de9080409e18e9dc47b124e9f4293f3a05d20852b41066e44457b33298 |
+| 2000_nopt_gru_seed1.pt | 4748a1ade721274bb6f3d4474b930025869176db65b1cdb4e7150a398f23b387 |
+| 2000_nopt_gru_seed2.pt | e1095bf91e4614b11b8437bb0c598b22064895fe59474492136f6034852cd79d |
+| 2000_nopt_tf_seed0.pt | dfd5894faa1d5089bab2155386dadaf24b21d7087c92bd152ebb0b069c4162c1 |
+| 2000_nopt_tf_seed1.pt | f2cb2c0c58739dad0c96e482c0284b6561809b34b47e0130c02d34bb43098d88 |
+| 2000_nopt_tf_seed2.pt | 0deb862f1ed32ea09b5b2686d335e7fd2bf00c4f94bd985d47dd271ae984e855 |
+
+- **主要結果：在 2000 詞裡選**。次要結果：只在 778 詞裡選（其他詞機率設 0 再正規化）
+- 官方 test 的參考數字（伺服器 CPU 重算，與夜間存的機率第一名 100% 一致；`outputs/v2_verify/test_describe.csv`；只用來描述，不拿來改設定）：
+  2000 詞裡選、全部 test（1,404 支）top-1 34.9%、top-5 69.5%；2000 詞裡選、只算 778 詞的 test（960 支）48.4%／89.0%；
+  只在 778 詞裡選（960 支）67.0%／94.4%。
+  **後兩者因選詞方式而偏高**：778 詞是依「seed 0 在這批 test 上前 5 名命中」挑出來的。webcam 上的次要結果（778 詞裡選）也照樣註明這一點
+
+### 5. 錄製（沿用 session A/B 的流程與切段方式）
+- 錄製者 chuyi、筆電內建鏡頭 `--camera 1`、1280×720
+- 切段（與 A/B 相同）：每一段開始前播參考影片；**空白鍵開始、比完再按一次結束**；以鏡頭原本的幀率存未翻轉的原始 .mp4 與每幀時間戳；
+  短於 1 秒、或預覽中偵測到手的幀不到 20% 的片段不存、提示重錄（rejects.csv）；r = 重錄上一段只用在操作失誤
+- 關鍵點（主要結果）：伺服器 mediapipe 1.0.1 從 .mp4 重抽，前處理與訓練相同；筆電即時的結果不用於評估
+- 每個詞：看參考影片（可重看）→ 練習（不錄、次數不限）→ 正式比 3 次（每次前都播參考影片）
+- 和 A/B 的差別（照實寫）：這次是 50 詞打亂、同一個詞連續比 3 次，3 次之間的相關會比 A/B 高
+- 顯示辨識結果：練習 session 顯示前 5 名（確認工具）；**最終 session 全程不顯示任何辨識結果**
+- **取景規則（新增；依據是 session A 的分析，不是 session B）**：`outputs/webcam_audit/` 顯示 PIZZA 等詞的手常跑到畫面邊緣。
+  練習 session 時用取景檢查（預覽畫出邊界，手碰到邊緣就提示，每段結束顯示手貼邊的幀比例）確認**雙手在整個動作中都在畫面內**；
+  不在就調整座位或鏡頭距離。確定後把位置（椅子與桌子的距離、鏡頭到身體的距離、螢幕角度等文字描述）寫進 `outputs/v2_verify/position.csv`；
+  **最終 session 沿用同一個位置**，開始前程式顯示記錄的位置並要求確認
+- 檔案：`data/webcam/chuyi/sessionv2practice/`、`data/webcam/chuyi/sessionv2final/`（不進 git，只留在伺服器與筆電）
+
+### 6. 兩個 session
+- **練習 session**：5 個練習詞 × 3 次，確認流程、工具、取景、同步、伺服器重抽都正常；不計分；量筆電速度（第 8 點）
+- **最終 session**：50 個正式詞 × 3 次（可以中途休息，程式從沒錄完的詞接著做）。**結果不能拿來改任何東西**（詞、模型、參考影片、規則、位置）
+- 最終 session 開始前必須完成：替換檢查（第 3 點）、取景與位置記錄（第 5 點）、筆電速度的決定（第 8 點）
+
+### 7. 指標（最終 session，只評估一次）
+- 每一次（150 次）：top-1、top-5 是否命中
+- 一個詞**通過** = 3 次中至少 2 次正確答案在前 5 名
+- **主要結果**：2000 詞裡選，50 詞的通過比例與 95% Wilson 信賴區間，推估 778 詞整體在 webcam 上的通過比例
+  （不做有限母體校正，區間偏保守；推估對象是「778 個在 WLASL 上已可驗證的詞」，不是 2000 詞）
+- 次要：top-1 通過比例（3 次中至少 2 次第一名）；150 次的 top-1／top-5（以詞為單位 bootstrap 信賴區間）；
+  只在 778 詞裡選的同樣數字（註明偏高）；**「val 參考」「train 參考」兩組分開**的通過比例
+- 關係（只描述，50 個詞不下「沒有關係」的結論）：通過與否 vs WLASL 動作幅度、webcam 動作幅度（夜間定義與「看得見的手腕」版）、每詞可用影片數；
+  Spearman／點二系列相關與 bootstrap 信賴區間
+- 缺漏：某詞正式少於 3 次，缺的次數算沒命中，並列出
+
+### 8. 筆電速度
+- 練習 session 量：MacBook Air M1、6 個模型平均的每詞分類時間（前處理 + 6 個模型，不含 MediaPipe），65 支參考影片的關鍵點各跑 20 次取中位數
+  （伺服器 CPU 4 執行緒參考值：6 個模型 33 ms、seed 0 的 2 個模型 13 ms）
+- 超過 200 ms：替代方案 = 只用 seed 0 的 GRU + Transformer；使用者在最終 session 前決定。選了替代方案，評估也用同一組模型，6 個模型列為次要
+- 最終 session 不顯示辨識結果，速度不影響主要結果
