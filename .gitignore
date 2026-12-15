@@ -4,3 +4,5 @@ __pycache__/
 *.pyc
 models/pretrain/
 models/final/
+models/v2/
+models/yolo/
