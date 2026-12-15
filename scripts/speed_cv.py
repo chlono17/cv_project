@@ -2,6 +2,8 @@
 
   python scripts/speed_cv.py --folds                 # 建立切分 → outputs/speed_audit/cv_folds.csv（seed 0）
   python scripts/speed_cv.py --fold 0 [--variant aug] # 訓練 4 折、預測第 0 折（GRU 256 + Transformer 128，固定 150 epoch，seed 0）
+  python scripts/speed_cv.py --fold 0 --net gru --threads 1   # 只訓練一個模型（CPU 平行：10 個工作各 1 個執行緒）
+  python scripts/speed_cv.py --combine 0             # 合併同一折的 GRU、Transformer 機率 → 與 --fold 相同的輸出
   python scripts/speed_cv.py --prep-aug              # 改進版的增強快取（時間速度 k ~ U[1, 2.5] + 空間縮放 s ~ U[0.8, 1.25]）
   python scripts/speed_cv.py --summary               # 第 2 節 per_word.csv 與摘要、第 3(a) 節判定
   python scripts/speed_cv.py --compare               # 第 5 節：改進版 vs 基準（同一個切分）
@@ -59,17 +61,17 @@ def load_xy(variant):
     return np.asarray(X[idx]), np.asarray(Xa[idx]), folds
 
 
-def run_fold(k, variant):
+def run_fold(k, variant, nets=("gru", "transformer"), threads=4):
     import torch
     from aslcv.models import TorchModel
-    torch.set_num_threads(4)
+    torch.set_num_threads(threads)
     X, Xa, folds = load_xy(variant)
     y = folds.gloss_idx.to_numpy()
     tr, te = np.flatnonzero(folds.fold != k), np.flatnonzero(folds.fold == k)
     MODELS.mkdir(parents=True, exist_ok=True)
     probs, info = {}, {}
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    for net in ["gru", "transformer"]:
+    for net in nets:
         t0 = time.time()
         m = TorchModel(N_CLASSES, SEED, hidden=HIDDEN[net], net=net, device=dev).fit(X[tr], y[tr], Xa[tr])
         p = m.scores(X[te])
@@ -79,11 +81,30 @@ def run_fold(k, variant):
         torch.save(dict(state_dict=m.net.state_dict(), arch=dict(net=net, hidden=m.hidden, layers=m.layers), mu=m.mu, sd=m.sd,
                         variant=variant, fold=k), MODELS / f"{variant}_fold{k}_{net}.pt")
         print(f"{variant} fold {k} {net}: {info[net]['fit_s']} s on {dev}", flush=True)
+        if len(nets) == 1:  # 平行模式：只存這個模型的機率，之後 --combine
+            (OUT / "cv").mkdir(parents=True, exist_ok=True)
+            np.savez_compressed(OUT / f"cv/{variant}_fold{k}_{net}.npz", video_id=folds.video_id.to_numpy()[te].astype(str),
+                                y=y[te], p=p.astype(np.float32))
+            json.dump(info[net], open(OUT / f"cv/{variant}_fold{k}_{net}.json", "w"))
+            return
+    save_fold(k, variant, folds.video_id.to_numpy()[te].astype(str), y[te], probs, info)
+
+
+def combine(k, variant):
+    parts = {n: np.load(OUT / f"cv/{variant}_fold{k}_{n}.npz") for n in ["gru", "transformer"]}
+    assert (parts["gru"]["video_id"] == parts["transformer"]["video_id"]).all()
+    info = {n: json.load(open(OUT / f"cv/{variant}_fold{k}_{n}.json")) for n in parts}
+    save_fold(k, variant, parts["gru"]["video_id"], parts["gru"]["y"], {n: p["p"] for n, p in parts.items()}, info)
+    print(f"combined {variant} fold {k}")
+
+
+def save_fold(k, variant, vids, yt, probs, info):
+    te = np.arange(len(yt))
     ens = (probs["gru"] + probs["transformer"]) / 2
-    ranks = {n: (p > p[np.arange(len(te)), y[te]][:, None]).sum(1) + 1 for n, p in [("ens", ens), *probs.items()]}
+    ranks = {n: (p > p[te, yt][:, None]).sum(1) + 1 for n, p in [("ens", ens), *probs.items()]}
     top10 = np.argsort(-ens, 1)[:, :10]
     (OUT / "cv").mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(OUT / f"cv/{variant}_fold{k}.npz", video_id=folds.video_id.to_numpy()[te].astype(str), y=y[te],
+    np.savez_compressed(OUT / f"cv/{variant}_fold{k}.npz", video_id=vids, y=yt,
                         rank_ens=ranks["ens"], rank_gru=ranks["gru"], rank_tf=ranks["transformer"], top10=top10,
                         top10_p=np.take_along_axis(ens, top10, 1).astype(np.float32))
     json.dump(info, open(OUT / f"cv/{variant}_fold{k}.json", "w"))
@@ -265,6 +286,9 @@ if __name__ == "__main__":
     ap.add_argument("--folds", action="store_true")
     ap.add_argument("--fold", type=int)
     ap.add_argument("--variant", default="base", choices=["base", "aug"])
+    ap.add_argument("--net", choices=["gru", "transformer"], help="只訓練這個模型（CPU 平行）")
+    ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--combine", type=int, help="合併這一折的兩個模型")
     ap.add_argument("--prep-aug", action="store_true")
     ap.add_argument("--summary", action="store_true")
     ap.add_argument("--compare", action="store_true")
@@ -273,7 +297,9 @@ if __name__ == "__main__":
     if a.folds:
         make_folds()
     elif a.fold is not None:
-        run_fold(a.fold, a.variant)
+        run_fold(a.fold, a.variant, (a.net,) if a.net else ("gru", "transformer"), a.threads)
+    elif a.combine is not None:
+        combine(a.combine, a.variant)
     elif a.prep_aug:
         prep_aug()
     elif a.summary:
