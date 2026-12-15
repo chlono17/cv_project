@@ -13,6 +13,8 @@
     decisions 選 seed0 時，另列 6 個模型的結果
   - 關係（只描述）：通過與否 vs WLASL 動作幅度、webcam 動作幅度（夜間定義與「看得見的手腕」版）、每詞可用影片數；
     點二系列相關（= 通過 0/1 與數值的 Pearson）與 Spearman，bootstrap 95% CI（重抽詞）
+  - 次要分析「速度與取景」（登記補充 2026-12-15）：每次錄影的速度（speed_audit 第 1 節定義，90 百分位）、手貼邊、出畫面、偵測率；
+    logistic「前 5 名命中 ~ 速度 + log(詞的 WLASL 影片數)」，依詞分群 bootstrap 的 CI，判定規則同 speed_audit 3(a)；比 WLASL 快的那幾次命中率（描述）
 輸出：outputs/v2_verify/practice_check_<session>.txt、practice_clips_<session>.csv；outputs/v2_verify/final_eval/（clips.csv、words.csv、summary.txt）
 """
 import argparse
@@ -29,6 +31,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 OUT = Path("/home/chuyi/cv_project/outputs/v2_verify")
 VS = Path("/home/chuyi/cv_project/outputs/vocab_scale")
+SPEED = Path("/home/chuyi/cv_project/outputs/speed_audit")
 REPS, MIN_SECONDS, MIN_HAND, SPEED_LIMIT_MS = 3, 1.0, 0.20, 200
 N_BOOT = 10_000
 
@@ -81,10 +84,58 @@ def rank_of(p, idx, mask=None):
 def clip_features(kp):
     """與 webcam_audit 相同的取景與幅度量測。"""
     from motion_amplitude import amplitude
+    from speed_audit import video_speed_row
     from webcam_audit import amp_visible, clip_stats
     st = clip_stats(kp)
     return dict(frames_reextract=st["n_frames"], detect_any_trim=st["detect_any_trim"], edge_frac=st["edge_frac"],
-                out_frac=st["out_frac"], amp_nightly=amplitude(kp)[0], amp_visible=amp_visible(kp)[0])
+                out_frac=st["out_frac"], amp_nightly=amplitude(kp)[0], amp_visible=amp_visible(kp)[0],
+                speed_p90=video_speed_row(kp)[0]["speed_p90"])
+
+
+def speed_analysis(clips, n_boot=2000, seed=0):
+    """次要分析「速度與取景」（v2 驗證登記補充）：每次錄影為單位。回傳 (報告文字 list, 判定)。"""
+    from sklearn.linear_model import LogisticRegression
+    L = ["== 次要分析：速度與取景（每次錄影為單位；50 詞、最多 150 次，同一詞的 3 次高度相關，CI 會很寬）"]
+    vs = pd.read_csv(SPEED / "video_speed.csv")
+    wl = vs.groupby("gloss").speed_p90.median()
+    inv = pd.read_csv(VS / "inventory.csv").set_index("gloss").n_available
+    c = clips.dropna(subset=["speed_p90"]).copy()
+    c["hit5"] = (c.rank2000 <= 5).astype(int)
+    c["log_n"] = np.log(c.gloss.map(inv).astype(float))
+    L.append(f"   納入 {len(c)} 次（{c.gloss.nunique()} 詞）；速度缺值排除 {len(clips) - len(c)} 次；沒錄到的次數不在這裡（主要結果算沒命中）")
+    if c.hit5.nunique() < 2 or len(c) < 10:
+        L.append("   全部命中或全部沒中（或次數太少），無法估計 → 依登記：「無法判斷」")
+        return L, "無法判斷"
+    mu, sd = c.speed_p90.mean(), c.speed_p90.std()
+    X = np.column_stack([(c.speed_p90 - mu) / sd, c.log_n])
+    y = c.hit5.to_numpy()
+
+    def coef(idx):
+        return LogisticRegression(C=1e6, max_iter=2000).fit(X[idx], y[idx]).coef_[0][0]
+    b = coef(np.arange(len(c)))
+    rng = np.random.default_rng(seed)
+    groups = [np.flatnonzero(c.gloss.to_numpy() == g) for g in c.gloss.unique()]
+    bs, skipped = [], 0
+    for _ in range(n_boot):
+        idx = np.concatenate([groups[j] for j in rng.integers(0, len(groups), len(groups))])
+        if len(np.unique(y[idx])) < 2:
+            skipped += 1; continue
+        bs.append(coef(idx))
+    lo, hi = np.percentile(bs, [2.5, 97.5])
+    verdict = "支持：在 webcam 上比得快較難認" if hi < 0 else ("不支持" if lo > 0 else "無法判斷")
+    L.append(f"   logistic 前 5 名命中 ~ 速度(標準化，1 SD = {sd:.2f} 肩寬／秒) + log(詞的 WLASL 影片數)：速度係數 {b:+.3f}"
+             f"（勝算比 {np.exp(b):.2f}／SD；依詞分群 bootstrap 95% CI {lo:+.3f}～{hi:+.3f}，{len(bs)} 次有效、跳過 {skipped} 次）")
+    L.append(f"   → 依登記（同 speed_audit 3(a)）：「{verdict}」")
+    c["ratio"] = c.speed_p90 / c.gloss.map(wl)
+    for name, sel in [("比 WLASL 快（比值 > 1）", c.ratio > 1), ("不比 WLASL 快（比值 ≤ 1）", c.ratio <= 1)]:
+        x = c[sel]
+        L.append(f"   （描述）{name}：{fmt(int(x.hit5.sum()), len(x))}")
+    for col, name in [("edge_frac", "手貼邊比例"), ("out_frac", "出畫面比例"), ("detect_any_trim", "MediaPipe 偵測率")]:
+        med = c[col].median()
+        a, b2 = c[c[col] > med], c[c[col] <= med]
+        L.append(f"   （描述）{name} 高於中位數 {med:.3f}：{fmt(int(a.hit5.sum()), len(a))}；其他：{fmt(int(b2.hit5.sum()), len(b2))}")
+    L.append("")
+    return L, verdict
 
 
 # ---------- 練習 session 檢查 ----------
@@ -291,6 +342,8 @@ def final_eval(signer, force=False):
         r, nn = res
         L.append(f"   {name}：" + "；".join(f"{k} {v[0]:+.2f}（{v[1]:+.2f}～{v[2]:+.2f}）" for k, v in r.items()) + f"，n = {nn}")
     L.append("")
+    sl, _ = speed_analysis(clips)
+    L += sl
     L.append("== 每詞")
     L.append(words_df[["gloss", "ref_source", "n_clips", "top1_hits", "top5_hits", "passed", "amp_wlasl", "amp_webcam_visible",
                        "n_available"]].round(2).to_string(index=False))

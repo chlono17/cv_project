@@ -50,6 +50,21 @@ def test_final_eval_refuses_without_session():
     assert not (ve.OUT / "final_eval/summary.txt").exists()
 
 
+def test_speed_analysis_rules():
+    words = ["drink", "computer", "before", "chair", "go", "clothes", "who", "candy", "cousin", "deaf"]
+    rng = np.random.default_rng(0)
+    rows = []
+    for w in words:
+        for r in range(3):
+            sp = rng.uniform(1, 4)
+            rows.append(dict(gloss=w, rep=r + 1, speed_p90=sp, rank2000=1 if sp < 2.5 else 50,
+                             edge_frac=rng.random() * .1, out_frac=rng.random() * .2, detect_any_trim=.9))
+    L, v = ve.speed_analysis(pd.DataFrame(rows), n_boot=300)
+    assert v.startswith("支持"), (v, L)  # 快的都沒中 → 係數為負、CI 在負值
+    rows2 = [dict(r, rank2000=1) for r in rows]
+    assert ve.speed_analysis(pd.DataFrame(rows2), n_boot=50)[1] == "無法判斷"  # 全部命中無法估計
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
