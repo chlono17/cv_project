@@ -2083,3 +2083,7 @@ Hand Keypoints 資料集在 `/home/chuyi/datasets/hand-keypoints/`（都不進 g
 - 標完後在伺服器跑 `scripts/yolo_gt_eval.py --tag n640`（已寫好、**尚未執行**）：每個模型的真值偵測率、手腕誤差、多報，
   以及掉幀類「手真的在嗎」與「真值版救回率」
 - 單元測試 `tests/test_annotate.py`（盲標打包、存檔與接續）
+- 同步（**在筆電上執行**；`at` 是筆電上連到伺服器的 ssh 別名，使用者 2026-12-15 更正）：
+  - 拿到筆電：`rsync -av at:/home/chuyi/cv_project/outputs/yolo_eval/annotation /Users/angelochen/cv_project/outputs/yolo_eval/`
+  - 標註：在 `/Users/angelochen/cv_project` 執行 `python outputs/yolo_eval/annotation/annotate_hands.py --dir outputs/yolo_eval/annotation`
+  - 標完送回：`rsync -av /Users/angelochen/cv_project/outputs/yolo_eval/annotation/annotations.csv at:/home/chuyi/cv_project/outputs/yolo_eval/annotation/`
