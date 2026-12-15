@@ -2,7 +2,8 @@
 
 - Transformer 5 折：立刻在 CPU 跑，每個工作 1 個執行緒（CPU 上 Transformer 相對快，每折約 2.6 小時）
 - GRU 5 折：等 GPU 0 上沒有使用者的程序、連續 ≥ 5 分鐘才上 GPU，一次一折；跑到一半使用者程序出現就停掉、之後重跑（不搶 GPU）。
-  到 GRU_CPU_FALLBACK（16:00）GPU 還沒空過，就改在 CPU 跑（每個 1 個執行緒）
+  原本到 16:00 GPU 還沒空過就改在 CPU 跑；使用者 2026-12-15 15:1x 指示「繼續等 GPU」→ 取消（GRU_CPU_FALLBACK = None）
+- 重開佇列時，上次還在跑、程序還活著的工作會被接手（不重開）；程序已結束的，看輸出檔有沒有產生判斷完成與否
 - 同一折兩個模型都好了就合併；5 折都合併後：彙整（第 2、3(a) 節）→ 重算第 4 節 → 只有 3(a)「支持」時才做改進版（第 5 節）
 - CPU 執行緒合計不超過 12（核心數的四分之一）；一律 nice -n 19；不碰 GPU 1
 用 nohup setsid 執行；狀態 outputs/speed_audit/queue_state.json、進度 progress.md、log logs/；重開會接著做。
@@ -20,7 +21,7 @@ OUT = Path("/home/chuyi/cv_project/outputs/speed_audit")
 LOG, STATE, PROG = OUT / "logs", OUT / "queue_state.json", OUT / "progress.md"
 PY = "/home/chuyi/.conda/envs/aslcv/bin/python"
 FREE_SECONDS, CPU_CAP = 300, 12
-GRU_CPU_FALLBACK = dt.datetime(2026, 12, 15, 16, 0)
+GRU_CPU_FALLBACK = None  # 使用者指示繼續等 GPU，不改用 CPU
 
 
 def now():
@@ -41,14 +42,29 @@ def group_pids(pgid):
     return {int(x) for x in subprocess.run(["pgrep", "-g", str(pgid)], capture_output=True, text=True).stdout.split()}
 
 
+def pid_alive(pid):
+    if not pid:
+        return False
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    try:  # 殭屍程序也算結束
+        return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+
+
 def verdict():
     f = OUT / "speed_verdict.json"
     return json.loads(f.read_text()).get("verdict", "") if f.exists() else ""
 
 
 JOBS = (
-    [dict(name=f"tf_fold{k}", res="cpu", threads=1, cmd=f"scripts/speed_cv.py --fold {k} --net transformer --threads 1") for k in range(5)]
-    + [dict(name=f"gru_fold{k}", res="gpu_or_cpu", threads=1, cmd=f"scripts/speed_cv.py --fold {k} --net gru --threads 1") for k in range(5)]
+    [dict(name=f"tf_fold{k}", res="cpu", threads=1, cmd=f"scripts/speed_cv.py --fold {k} --net transformer --threads 1",
+          out=f"cv/base_fold{k}_transformer.npz") for k in range(5)]
+    + [dict(name=f"gru_fold{k}", res="gpu_or_cpu", threads=1, cmd=f"scripts/speed_cv.py --fold {k} --net gru --threads 1",
+            out=f"cv/base_fold{k}_gru.npz") for k in range(5)]
     + [dict(name=f"combine{k}", res="cpu", threads=1, cmd=f"scripts/speed_cv.py --combine {k}", deps=[f"tf_fold{k}", f"gru_fold{k}"]) for k in range(5)]
     + [dict(name="summary", res="cpu", threads=1, cmd="scripts/speed_cv.py --summary", deps=[f"combine{k}" for k in range(5)]),
        dict(name="shape_rerun", res="cpu", threads=1, cmd="scripts/speed_audit.py --shape", deps=["summary"]),
@@ -61,12 +77,19 @@ JOBS = (
 def main():
     LOG.mkdir(parents=True, exist_ok=True)
     st = json.loads(STATE.read_text()) if STATE.exists() else {}
-    for v in st.values():  # 重開時，上次還在跑的工作當作沒跑完
-        if v.get("status") == "running":
-            v["status"] = "pending"
-    progress(f"混合佇列啟動（pid {os.getpid()}）")
-    procs, free_since, gpu_ever_free = {}, None, False
     jobs = {j["name"]: j for j in JOBS}
+    adopted = {}  # 上次佇列開的、程序還活著的工作：name -> pid
+    for n, v in st.items():
+        if v.get("status") != "running":
+            continue
+        if pid_alive(v.get("pid")):
+            adopted[n] = v["pid"]
+        elif jobs[n].get("out") and (OUT / jobs[n]["out"]).exists():
+            v["status"] = "done"
+        else:
+            v["status"] = "pending"
+    progress(f"混合佇列啟動（pid {os.getpid()}；接手 {sorted(adopted)}；GRU 只用 GPU）")
+    procs, free_since, gpu_ever_free = {}, None, False
 
     def status(n):
         return st.get(n, {}).get("status", "pending")
@@ -75,7 +98,19 @@ def main():
         STATE.write_text(json.dumps(st, ensure_ascii=False, indent=1))
 
     while True:
-        mine = set().union(*[group_pids(p.pid) for p in procs.values()]) if procs else set()
+        for n, pid in list(adopted.items()):  # 接手的工作：程序結束後看輸出檔
+            if pid_alive(pid):
+                continue
+            adopted.pop(n)
+            js = st[n]; js["end"] = f"{now():%F %T}"
+            if jobs[n].get("out") and (OUT / jobs[n]["out"]).exists():
+                js["status"] = "done"; progress(f"完成 {n}（{js['device']}，{js['start']} → {js['end']}，接手的工作）")
+            elif js.get("attempts", 0) < 2:
+                js["status"] = "pending"; progress(f"{n} 結束但沒有輸出檔，同設定重跑一次；log {js['log']}")
+            else:
+                js["status"] = "failed"; progress(f"{n} 兩次失敗，跳過；log {js['log']}")
+        pgs = [p.pid for p in procs.values()] + list(adopted.values())
+        mine = set().union(*[group_pids(g) for g in pgs]) if pgs else set()
         foreign = gpu0_pids() - mine
         if foreign:
             free_since = None
@@ -119,7 +154,7 @@ def main():
             dev = None
             if j["res"] in ("gpu", "gpu_or_cpu") and gpu_ok and not gpu_busy:
                 dev = "gpu"
-            elif j["res"] == "cpu" or (j["res"] == "gpu_or_cpu" and not gpu_ever_free and now() >= GRU_CPU_FALLBACK):
+            elif j["res"] == "cpu" or (j["res"] == "gpu_or_cpu" and GRU_CPU_FALLBACK and not gpu_ever_free and now() >= GRU_CPU_FALLBACK):
                 if cpu_used + j["threads"] <= CPU_CAP:
                     dev = "cpu"
             if dev is None:
