@@ -2207,3 +2207,15 @@ Hand Keypoints 資料集在 `/home/chuyi/datasets/hand-keypoints/`（都不進 g
     沒有 final_words.csv、decisions.csv 或沒有片段時拒絕執行
   - 單元測試 `tests/test_v2_eval.py`（通過規則、缺片段算沒命中、Wilson、只在 778 詞裡選的名次、沒有資料時拒絕且不寫檔）；
     `--check-practice` 另用暫存資料夾與一支 WLASL 影片模擬過，流程跑得通
+
+### v2 驗證：練習 session 檢查結果（2026-12-15 11:0x，`v2_verify_eval.py --check-practice` → `outputs/v2_verify/practice_check_v2practice.txt`）
+
+- 檔案 15/15 段，camera 全部 1，被拒 0 段；伺服器 mediapipe 1.0.1 重抽：幀數與 log.csv、_ts.npy **15/15 完全一致**，
+  1280×720、30 fps、每段 2.4～5.4 秒，裁切後手部偵測率 0.90～0.95 → 錄製與重抽流程正常
+- 筆電速度：MacBook Air M1（arm64）6 個模型每詞 15.2 ms（p90 16.8 ms），遠低於 200 ms
+- **取景沒過**：手常從**畫面下緣**跑出去。主手 Pose 手腕在畫面外的幀：練習平均 17%（farmer_1 74%、near_2／near_3 約 40%、but／interrupt 9～20%），
+  session A 平均 6%；偵測到的手貼邊幀：練習平均 9.4%（farmer_1 37%、farmer_2 35%），session A 7.0%。aunt 三段都在畫面內
+- **座位描述是空白**（position.csv 的 position 欄空著）。原本的檢查只看有沒有那一列、沒看內容，是程式漏洞，已修正：
+  空白不算記錄，`--practice` 結束時空白會要求重填，另加 `--position` 可單獨重新記錄；最終 session 開始前同樣檢查
+- 依登記（練習時確認雙手在畫面內，不在就調整座位或鏡頭距離）：最終 session 前要調整座位，並再練一輪確認。
+  工具加 `--practice --practice-session v2practice2`（另存資料夾，不覆蓋第一輪）與 `--check-practice --session v2practice2`；練習不計分

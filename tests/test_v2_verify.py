@@ -84,6 +84,10 @@ def test_final_checks_block_until_ready():
     with tempfile.TemporaryDirectory() as t:
         vr.OUT = Path(t)
         assert len(vr.final_checks()) == 3
+        vr.append_csv(vr.OUT / "position.csv", dict(time="t", session="v2practice", event="record", position=""))
+        vr.append_csv(vr.OUT / "decisions.csv", dict(time="t", item="v2_models", value="all", laptop_speed=""))
+        (vr.OUT / "final_words.csv").write_text("session_order,gloss,original\n1,a,a\n")
+        assert len(vr.final_checks()) == 1  # 座位描述空白不算記錄
         vr.append_csv(vr.OUT / "position.csv", dict(time="t", session="v2practice", event="record", position="x"))
         vr.append_csv(vr.OUT / "decisions.csv", dict(time="t", item="v2_models", value="all", laptop_speed=""))
         (vr.OUT / "final_words.csv").write_text("session_order,gloss,original\n1,a,a\n")

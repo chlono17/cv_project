@@ -2,6 +2,8 @@
 
   python scripts/v2_verify_run.py --dry-run        # 只列出詞、進度與指令，不開任何視窗
   python scripts/v2_verify_run.py --practice       # 練習 session：5 個練習詞 × 3 次（取景檢查、顯示前 5 名）→ 記錄座位 → 量筆電速度
+  python scripts/v2_verify_run.py --practice --practice-session v2practice2   # 調整座位後再練一輪（另存資料夾，不覆蓋第一輪）
+  python scripts/v2_verify_run.py --position       # 只重新記錄座位（文字描述，不能空白）
   python scripts/v2_verify_run.py --review         # 最終 session 前：逐支看正式詞的參考影片，決定要不要換（看不到辨識結果）
   python scripts/v2_verify_run.py --decide all     # 最終 session 前：用 6 個模型（all）或 seed 0 的 2 個（seed0），依練習 session 的速度決定
   python scripts/v2_verify_run.py                  # 最終 session：50 詞 × 3 次（不顯示辨識結果）；可中途 q 停，下次從沒錄完的詞接著做
@@ -139,18 +141,26 @@ def bench(models="all"):
     return med
 
 
-def practice(signer, camera):
+def record_position(session):
+    while True:
+        desc = input("  例如「椅背離桌緣 60 cm、筆電螢幕往前壓到約 100 度、眼睛到鏡頭約 90 cm，畫面下緣到腰」：").strip()
+        if desc:
+            break
+        print("  不能空白：最終 session 要照這個描述坐回同一個位置")
+    append_csv(OUT / "position.csv", dict(time=time.strftime("%F %T"), session=session, event="record", position=desc))
+
+
+def practice(signer, camera, session="v2practice"):
     words = words_by_role("practice")
     print("練習 session（不計分）：確認流程、工具與取景；做完會請你記錄座位，最後量筆電速度。")
     print("取景：比的時候雙手要一直在畫面內（框不能變紅）；常變紅就把椅子往後移、或調整螢幕角度，再比一次。\n")
     for i, w in enumerate(words, 1):
-        if n_done(signer, "v2practice", w) >= REPS:
+        if n_done(signer, session, w) >= REPS:
             print(f"{w.upper()} 已錄完，跳過"); continue
-        if run_word(w, i, len(words), signer, "v2practice", camera, practice=True) == "quit":
+        if run_word(w, i, len(words), signer, session, camera, practice=True) == "quit":
             print("已暫停；下次執行 --practice 會接著做。"); return
     print("\n請記錄現在的座位（最終 session 要坐在同一個位置）：")
-    desc = input("  例如「椅背離桌緣 40 cm、筆電螢幕往後仰約 110 度、眼睛到鏡頭約 70 cm」：").strip()
-    append_csv(OUT / "position.csv", dict(time=time.strftime("%F %T"), session="v2practice", event="record", position=desc))
+    record_position(session)
     bench()
     print("\n練習完成。下一步：python scripts/v2_verify_run.py --review，再 --decide，最後正式開始。")
 
@@ -192,8 +202,8 @@ def final_checks():
     miss = []
     if not (OUT / "final_words.csv").exists():
         miss.append("--review（參考影片替換檢查）")
-    if not [r for r in read_csv(OUT / "position.csv") if r["event"] == "record"]:
-        miss.append("--practice（取景與座位記錄）")
+    if not [r for r in read_csv(OUT / "position.csv") if r["event"] == "record" and r["position"].strip()]:
+        miss.append("--practice 或 --position（取景與座位記錄，描述不能空白）")
     if not read_csv(OUT / "decisions.csv"):
         miss.append("--decide all|seed0（筆電速度的決定）")
     return miss
@@ -203,7 +213,7 @@ def final(signer, camera):
     miss = final_checks()
     if miss:
         sys.exit("最終 session 開始前還沒做：" + "、".join(miss))
-    pos = [r for r in read_csv(OUT / "position.csv") if r["event"] == "record"][-1]
+    pos = [r for r in read_csv(OUT / "position.csv") if r["event"] == "record" and r["position"].strip()][-1]
     print(f"練習 session 記錄的座位：{pos['position']}（{pos['time']}）")
     if input("現在坐在同一個位置嗎？y = 是：").strip().lower() != "y":
         sys.exit("請先回到記錄的位置（登記：最終 session 沿用同一個位置）")
@@ -272,6 +282,8 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--redo", help="重錄這個詞（最終 session）")
     ap.add_argument("--self-check", action="store_true")
+    ap.add_argument("--practice-session", default="v2practice", help="練習 session 的資料夾名稱（調整座位後再練一輪用 v2practice2）")
+    ap.add_argument("--position", action="store_true", help="只重新記錄座位")
     ARGS = a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     if a.self_check:
@@ -279,7 +291,11 @@ def main():
     if a.dry_run:
         dry_run(a.signer, a.camera)
     elif a.practice:
-        practice(a.signer, a.camera)
+        if not a.practice_session.startswith("v2practice"):
+            sys.exit("--practice-session 要以 v2practice 開頭（避免和最終 session 混在一起）")
+        practice(a.signer, a.camera, a.practice_session)
+    elif a.position:
+        record_position("manual")
     elif a.review:
         review()
     elif a.decide:

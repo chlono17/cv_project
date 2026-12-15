@@ -13,7 +13,7 @@
     decisions 選 seed0 時，另列 6 個模型的結果
   - 關係（只描述）：通過與否 vs WLASL 動作幅度、webcam 動作幅度（夜間定義與「看得見的手腕」版）、每詞可用影片數；
     點二系列相關（= 通過 0/1 與數值的 Pearson）與 Spearman，bootstrap 95% CI（重抽詞）
-輸出：outputs/v2_verify/practice_check.txt、practice_clips.csv；outputs/v2_verify/final_eval/（clips.csv、words.csv、summary.txt）
+輸出：outputs/v2_verify/practice_check_<session>.txt、practice_clips_<session>.csv；outputs/v2_verify/final_eval/（clips.csv、words.csv、summary.txt）
 """
 import argparse
 import csv
@@ -88,15 +88,15 @@ def clip_features(kp):
 
 
 # ---------- 練習 session 檢查 ----------
-def check_practice(signer):
+def check_practice(signer, session="v2practice"):
     from webcam_eval import reextract
     import mediapipe
     words = pd.read_csv(ROOT / "docs/v2_verify_words.csv")
     words = list(words[words.role == "practice"].sort_values("session_order").gloss)
-    d = ROOT / f"data/webcam/{signer}/sessionv2practice"
-    L = [f"v2 練習 session 檢查（{signer}；伺服器 mediapipe {mediapipe.__version__} 重抽）", ""]
+    d = ROOT / f"data/webcam/{signer}/session{session}"
+    L = [f"v2 練習 session 檢查（{signer}、{session}；伺服器 mediapipe {mediapipe.__version__} 重抽）", ""]
     problems = []
-    files = clip_files(signer, "v2practice", words)
+    files = clip_files(signer, session, words)
     L.append(f"== 檔案：{len(files)}/{len(words) * REPS} 段（{d}）")
     missing = [f"{w}_{r}" for w in words for r in range(1, REPS + 1) if (w, r) not in files]
     if missing:
@@ -121,7 +121,7 @@ def check_practice(signer):
                          rank2000=rank_of(p, glosses.index(w)), top5=" | ".join(top5), **clip_features(kp)))
     c = pd.DataFrame(rows)
     if len(c):
-        c.to_csv(OUT / "practice_clips.csv", index=False)
+        c.to_csv(OUT / f"practice_clips_{session}.csv", index=False)
         L.append("")
         L.append("== 伺服器重抽（每段）")
         L.append(c[["file", "frames_log", "frames_ts", "frames_reextract", "seconds", "fps", "width", "height", "detect_any_trim",
@@ -146,11 +146,11 @@ def check_practice(signer):
             problems.append(f"有片段手貼邊的幀超過 5%（最大 {c.edge_frac.max():.0%}）：最終 session 前建議再調整座位，調了要重新記錄位置")
         L.append(f"   練習詞前 5 名命中（只確認工具，不計分）：{int((c.rank2000 <= 5).sum())}/{len(c)} 段")
     pos = read_csv(OUT / "position.csv")
-    rec = pos[pos.event == "record"] if len(pos) else pos
+    rec = pos[(pos.event == "record") & pos.position.fillna("").str.strip().ne("")] if len(pos) else pos
     L.append("")
-    L.append(f"== 座位記錄：{rec.iloc[-1].position if len(rec) else '（沒有）'}")
+    L.append(f"== 座位記錄：{rec.iloc[-1].position + '（' + rec.iloc[-1].time + '）' if len(rec) else '（沒有，或描述是空白）'}")
     if not len(rec):
-        problems.append("outputs/v2_verify/position.csv 沒有座位記錄（--practice 結束時要填）")
+        problems.append("座位沒有記錄或描述是空白：用 --position 重新記錄（最終 session 要照描述坐回同一個位置）")
     sp = read_csv(OUT / "laptop_speed.csv")
     if len(sp):
         s = sp.iloc[-1]
@@ -158,14 +158,14 @@ def check_practice(signer):
                  + ("≤ 200 ms，可用 6 個模型" if s.median_ms <= SPEED_LIMIT_MS else "超過 200 ms：請在最終 session 前決定（--decide）"))
     else:
         problems.append("outputs/v2_verify/laptop_speed.csv 沒有筆電速度")
-    notes = read_csv(OUT / "notes_v2practice.csv")
+    notes = read_csv(OUT / f"notes_{session}.csv")
     if len(notes) and notes.note.fillna("").str.len().gt(0).any():
         L.append("== 備註：" + "；".join(f"{r.word}: {r.note}" for r in notes.itertuples() if isinstance(r.note, str) and r.note))
     L.append("")
     L.append("== 結論：" + ("沒有發現問題，可以錄最終 session" if not problems else "有問題，請先處理："))
     L += [f"   - {p}" for p in problems]
     txt = "\n".join(L)
-    (OUT / "practice_check.txt").write_text(txt + "\n")
+    (OUT / f"practice_check_{session}.txt").write_text(txt + "\n")
     print(txt)
     return not problems
 
@@ -305,11 +305,12 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--signer", default="chuyi")
     ap.add_argument("--check-practice", action="store_true")
+    ap.add_argument("--session", default="v2practice", help="--check-practice 的資料夾（第二輪：v2practice2）")
     ap.add_argument("--force", action="store_true", help="（不要用）登記只評估一次；只有程式錯誤需要重跑時才用，並記成事後變更")
     a = ap.parse_args()
     import torch
     torch.set_num_threads(4)
     OUT.mkdir(parents=True, exist_ok=True)
     if a.check_practice:
-        sys.exit(0 if check_practice(a.signer) else 1)
+        sys.exit(0 if check_practice(a.signer, a.session) else 1)
     final_eval(a.signer, a.force)
