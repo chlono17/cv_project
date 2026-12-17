@@ -1931,3 +1931,50 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
 - `web/crowd/`：手機錄製網頁；`scripts/crowd_server.py`：網頁與上傳（只用 Python 內建套件、預設只聽 127.0.0.1、通行碼）
 - `scripts/crowd_review.py`：list／render／approve／reject；`scripts/crowd_train.py`：候選模型與保留者比較
 - 測試：`python tests/test_crowd.py`（上傳檢查、存檔審核流程、本機伺服器端到端）
+
+## MS-ASL 資料擴充（30 詞）：事先登記【草稿，待使用者與 chuYi 確認】（2026-12-17 撰寫；確認後再 commit 的時間才算登記時間，在下載 train／val 影片與任何訓練之前）
+
+性質：**v2 候選模型**。凍結的 v1（部署模型、參考影片、決策規則、session B）完全不動；demo 繼續用 v1，是否改用 v2 報告後另外決定。
+模型存 `models/v2/msasl/`、輸出 `outputs/v2_msasl/`（都不進 git）。
+
+### 連結檢查結果（2026-12-17 10:05～10:13，`msasl_pilot.py --split train|val --n 100000`，只檢查連結、沒下載；紀錄 `data/msasl/pilot_trainval/{train,val}/pilot_log.csv`）
+- 範圍：DEMO30 的 30 個詞；已排除與 WLASL 同一支 YouTube 影片且同一個詞的片段（train 1,045 → 989、val 318 → 297）
+- train：片段 **745 / 989 可用（75%）**、比劃者 61 / 87；失敗原因（來源影片）已下架 65、私人影片 33、其他 3
+- val：片段 **182 / 297 可用（61%）**、比劃者 17 / 30；私人影片 26、已下架 26、其他 2
+- 可用與否大多以比劃者為單位（train 57 人全可用、26 人全失敗、4 人部分；val 15、13、2）；最大比劃者占比 train 9%、val 19%
+- 每詞可用段數（train＋val）：最少 TELL 13、中位數 32.5；DRINK、TELL 在 test 沒有可用片段，這裡各有 32、13 段
+- train、val 的可用片段與 MS-ASL test（112 段）**沒有共用任何 YouTube 影片**；train 與 val 之間也沒有
+- 沒有出現 YouTube 阻擋訊息
+
+### 資料分工
+| 用途 | 資料 |
+|---|---|
+| 訓練 | WLASL 30 詞（與 v1 相同：排除 30 支參考影片，310 支）＋ MS-ASL train 下載成功的片段 |
+| 選模型 | MS-ASL val 下載成功的片段（只用來選，**選完不併入訓練**） |
+| 最後評估（只跑一次） | MS-ASL test 的 112 段（與 v1 外部測試同一份） |
+
+- 不沿用 signer 5 折：WLASL 與 MS-ASL 的比劃者編號互不相通，混合分組無法保證同一人不同時出現在訓練與測試；改用 MS-ASL 官方依比劃者切好的 val／test
+- 限制（報告要寫）：WLASL 的比劃者可能出現在 MS-ASL val／test，無法檢查；v1 的外部測試有同樣限制
+- session B 不用來評估 v2（仍是 v1 的最終測試）；v2 在 webcam 上的表現交給 v2 webcam 驗證另外處理
+
+### 下載與前處理（全部沿用 v1 外部測試的程式與設定）
+- 在**伺服器**下載（不經桌機、不經任何雲端或外部服務）：`msasl_download.py --split train|val`，裁切邊界與 test 相同（`--pad 0.10 --pad-bottom 0.20`），
+  輸出 `data/msasl/trainval/{train,val}/clips_pad10_20/`；下載或裁切失敗的排除並列出數量與原因
+- 若出現 YouTube 阻擋：停止並回報，不改用其他方法繞過
+- 關鍵點：伺服器 mediapipe 1.0.1（`keypoints.Extractor`），特徵 a2d、前處理不改；全部幀偵測不到手的片段照常保留
+- 允許的檢查：人工看裁切縮圖（不看任何預測）；只能整體加大裁切邊界並全部重做，並補記
+
+### 訓練與選模型
+- 起點與 v1 相同：一般版預訓練（`models/pretrain/rest_a2d_*`）、encoder 學習率 0.3 倍、每支 10 個增強版本、label smoothing 等沿用 `train_final.py`
+- 候選設定（每個網路各自選）：大小 ∈ {128, 256} × 微調 epoch ∈ {60, 100, 150}；GRU 學習率 1e-3、Transformer 5e-4（同 v1）
+- 每個設定跑 seed 0、1、2，以 **MS-ASL val 的 top-1 三 seed 平均**選；同分時取較小、epoch 較少者
+- 最終 v2 = 選定的 GRU 與 Transformer（seed 0）softmax 平均（與 v1 部署設定相同的組合方式）
+
+### 最後評估（MS-ASL test，只跑一次）
+- 主要：v2 機率平均的 top-1、top-3；彙總方式與 v1 外部測試相同（全部片段、各比劃者、各比劃者平均；以比劃者為單位的 bootstrap 95% 區間，10,000 次）
+- v2 − v1（同 112 段配對）：報差值與以比劃者為單位的 bootstrap 95% 區間；只有 9 人，**區間包含 0 時寫「這個樣本量無法判斷」**
+- 參考（次要）：同一組設定只用 WLASL 訓練的模型，在 test 上的表現（區分「加了 MS-ASL 資料」與「重新選設定」的效果）；三個 seed 的機率平均範圍
+- 不依 test 結果調任何設定；結果只報告
+
+### 時程
+- 報告（12/24）優先；登記確認後才下載。報告前若做不完，報告「未來工作」寫 pilot 數字與本登記
