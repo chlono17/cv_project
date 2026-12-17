@@ -92,6 +92,7 @@ def main():
     ap.add_argument("--final", action="store_true", help="測試集：依登記只跑一次")
     ap.add_argument("--limit", type=int)
     ap.add_argument("--out", default=str(ROOT / "outputs/lattice"))
+    ap.add_argument("--pause", type=float, default=0, help="每個 lattice 之間停幾秒（Groq 免費方案有每分鐘請求數上限；不算進延遲）")
     ap.add_argument("--keep-loaded", action="store_true", help="跑完不卸載 Ollama 模型（預設卸載）")
     add_args(ap)
     a = ap.parse_args()
@@ -113,6 +114,8 @@ def main():
     rows = []
     for i, x in enumerate([lat[0]] + lat):  # 第一個先跑一次暖機（含載入模型），不算延遲
         warm = i == 0
+        if i and a.pause:
+            time.sleep(a.pause)
         r = dict(x, warmup=warm, model=a.llm_model, backend=repr(backend), prompt=L.PROMPT_VERSION)
         calls, t0 = [], time.perf_counter()
         try:
@@ -130,7 +133,11 @@ def main():
             except OSError as e:
                 en, zh = None, repr(e)
             r["baseline"] = dict(glosses=[w.upper() for w in words], en=en, zh_tw=zh, seconds=time.perf_counter() - t1)
-        if not warm:
+        if warm:
+            gpu = backend.ps()
+            if gpu:
+                print(f"模型 {gpu['size_gb']} GB，GPU 比例 {gpu['gpu_ratio']}")
+        else:
             rows.append(r)
         h = L.hit_rank(r["cands"], x["sequence"].split())
         print(f"{'暖機 ' if warm else ''}{x['id']:<8}{x['sequence']:<22} 候選 {len(r['cands'])}  命中 {h or '-'}  {r['seconds']:.2f}s"

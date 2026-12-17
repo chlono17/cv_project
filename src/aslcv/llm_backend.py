@@ -42,7 +42,7 @@ class Backend:
         self._fmt = "json_schema"  # OpenAI 相容 API 不支援 json_schema 時退回 json_object（記住，不再試）
 
     def __repr__(self):
-        return f"{self.kind}:{self.model}@{self.url}"
+        return f"{self.kind}:{self.model}@{self.url}" + (f" think={self.think}" if self.think else "")
 
     def api_key(self):
         key = os.environ.get(self.api_key_env)
@@ -91,6 +91,19 @@ class Backend:
         return out["choices"][0]["message"]["content"], stats
 
 
+    def ps(self):
+        """Ollama：載入中的模型有多少在 GPU（size_vram / size）。其他後端回傳 None。"""
+        if self.kind != "ollama":
+            return None
+        try:
+            req = urllib.request.Request(f"{self.url}/api/ps")
+            with urllib.request.urlopen(req, timeout=10) as r:
+                ms = json.loads(r.read()).get("models", [])
+        except OSError:
+            return None
+        m = next((m for m in ms if m.get("name", "").split(":latest")[0] == self.model.split(":latest")[0]), None)
+        return None if not m else dict(size_gb=round(m["size"] / 2**30, 2), gpu_ratio=round(m.get("size_vram", 0) / max(m["size"], 1), 3))
+
     def unload(self):
         """Ollama：卸載模型（keep_alive 0），用完 GPU 要還（共用伺服器的規則）。其他後端不做事。"""
         if self.kind == "ollama":
@@ -108,7 +121,9 @@ def add_args(ap, default_model="qwen3.5:4b", model=True):
         ap.add_argument("--llm-model", default=default_model)
     ap.add_argument("--llm-extra", default="{}", help="OpenAI 相容 API 額外參數（JSON），例如關 thinking")
     ap.add_argument("--llm-timeout", type=float, default=60)
+    ap.add_argument("--llm-think", default="off", help="Ollama 的 think：off（預設）；gpt-oss 關不掉，用 low")
 
 
 def from_args(a, **kw):
-    return Backend(a.llm_backend, a.llm_url, a.llm_model, extra=json.loads(a.llm_extra), timeout=a.llm_timeout, **kw)
+    think = False if getattr(a, "llm_think", "off") == "off" else a.llm_think
+    return Backend(a.llm_backend, a.llm_url, a.llm_model, think=think, extra=json.loads(a.llm_extra), timeout=a.llm_timeout, **kw)

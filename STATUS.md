@@ -2129,3 +2129,20 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
 4. prompt 依登記最多再改 3 版（每版先 commit）→ 定版後 qwen3.5:9b、gpt-oss:20b、qwen3.8:27b 跑 dev
 5. 各部署選項跑延遲集（筆電、Mac mini、ssh 通道；Groq 只送 `docs/lattice_latency_set.json`）
 6. 依規則選模型 → `lattice_build.py --set test` → `lattice_eval.py … --final`（只跑一次）→ 組員判意思 → 結果寫進本節
+
+## 補登記：Windows 筆電（RTX 5060 8GB）與 Groq 的延遲試跑（2026-12-17，使用者要求；登記時間以本節的 commit 時間為準，在跑任何模型之前）
+
+- 背景：使用者要求用同樣的模型、在自己的 Windows 筆電上測試，並試用 Groq 免費 API。這台筆電**沒有 data/、outputs/、模型**，
+  也連不到伺服器，所以登記的 dev（WLASL out-of-fold）與測試（session A）lattice 都建不出來；**登記的準確率指標與決策規則不能在這台跑**
+- 這台筆電：Intel i7-14700HX、16 GB 記憶體、RTX 5060 Laptop 8 GB；Ollama v0.40.23（GitHub 官方 zip，sha256 與 release 標示一致才用；
+  免安裝、不開機自動啟動，要用時才 `ollama serve`、只聽 127.0.0.1，用完關掉）。這不是登記的部署選項（demo 在 Mac 上），只當參考
+- 跑什麼（全部只用 `docs/lattice_latency_set.json`：dev 序列配上人工合成的干擾詞與機率，不來自 outputs/）：
+  1. **延遲**（登記的定義：暖機後含重試，中位數／p90／最大；上限 p90 ≤ 3 秒、最大 ≤ 5 秒）
+     - 筆電 Ollama：qwen3.5:4b、qwen3.5:9b、gpt-oss:20b（約 13 GB，大於 8 GB 顯存，會有一部分在 CPU；記錄 GPU 比例）。
+       qwen3.8:27b 不跑：約 19 GB，大於顯存 8 GB + 可用記憶體約 8 GB
+     - Groq（使用者自己註冊、自己建 API key，放在使用者環境變數 `GROQ_API_KEY`，不進 git、不貼進對話）：qwen/qwen3.8-27b、openai/gpt-oss-20b、
+       openai/gpt-oss-120b。免費方案有每分鐘請求數上限，每個 lattice 之間停 3 秒（不算進延遲）；遇到 429 照實記錄
+     - 設定同登記：temperature 0、seed 0、thinking 關（gpt-oss 用 low）、num_ctx 4096
+  2. **非登記的試跑**：同一份合成 lattice 上的詞@1／詞@3／退回率。**只描述，不套任何決策規則、不依它改 prompt**：
+     合成的干擾詞是隨機抽的，跟真的辨識錯誤（例如 WANT↔WHAT）不同，數字不代表 demo 的情況
+- 照實註明：延遲集的序列就是 dev 集的序列，所以這次看到的輸出都屬於 dev，不碰測試集與評估集
