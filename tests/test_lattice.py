@@ -182,6 +182,25 @@ def test_backend_requests():
         pass
 
 
+def _http400(url, err):
+    import io
+    return urllib.error.HTTPError(url, 400, "bad", {}, io.BytesIO(json.dumps(dict(error=err)).encode()))
+
+
+def test_backend_json_validate_failed_is_bad_output_not_format_switch():
+    """Groq：模型的 JSON 不合 schema 也回 400（json_validate_failed）。不能因此改用 json_object；失敗的輸出交給檢查。"""
+    o = Backend("openai", "http://localhost:8080/v1", "m")
+    o._post = lambda url, head, body: (_ for _ in ()).throw(_http400(url, dict(code="json_validate_failed", failed_generation='{"x": 1}')))
+    text, stats = o.chat([], L.SCHEMA)
+    assert text == '{"x": 1}' and stats["json_validate_failed"] and o._fmt == "json_schema"
+    o._post = lambda url, head, body: (_ for _ in ()).throw(_http400(url, dict(code="other", message="model busy")))
+    try:
+        o.chat([], L.SCHEMA)
+        raise AssertionError("其他 400 要往上丟")
+    except urllib.error.HTTPError:
+        assert o._fmt == "json_schema"
+
+
 def test_backend_json_object_fallback():
     o = Backend("openai", "http://localhost:8080/v1", "m")
     sent = []
@@ -189,7 +208,7 @@ def test_backend_json_object_fallback():
     def post(url, head, body):
         sent.append(body["response_format"]["type"])
         if body["response_format"]["type"] == "json_schema":
-            raise urllib.error.HTTPError(url, 400, "bad", {}, None)
+            raise _http400(url, dict(message="response_format json_schema is not supported"))
         return dict(choices=[dict(message=dict(content='{"candidates": []}'))], usage=dict(total_tokens=5))
 
     o._post = post

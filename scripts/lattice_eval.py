@@ -20,6 +20,7 @@ import argparse
 import json
 import sys
 import time
+import urllib.error
 from pathlib import Path
 
 import numpy as np
@@ -60,7 +61,7 @@ def summarize(rows, title=""):
     truth = [r["sequence"].split() for r in rows]
     cov = [L.covered(r["positions"], t) for r, t in zip(rows, truth)]
     h = [L.hit_rank(r["cands"], t) for r, t in zip(rows, truth)]
-    lat = np.array([r["seconds"] for r in rows if not r.get("warmup") and r.get("seconds") is not None])
+    lat = np.array([r["seconds"] for r in rows if not r.get("warmup") and not r.get("error")])  # 連線錯誤的不算延遲
     def pct(k):
         lo, hi = wilson(k, n)
         return f"{100 * k / max(n, 1):5.1f}%（{k}/{n}，95% 區間 {100 * lo:.0f}～{100 * hi:.0f}%）"
@@ -68,7 +69,8 @@ def summarize(rows, title=""):
     print(f"覆蓋率（正確詞序列在 lattice 裡，LLM 答對的上限）：{pct(sum(cov))}")
     print(f"詞@1（第 1 個候選的詞全對）：{pct(sum(x == 1 for x in h))}")
     print(f"詞@3（前 3 個候選裡有詞全對的）：{pct(sum(x is not None for x in h))}")
-    print(f"退回率（沒有合格候選 → 逐詞確認）：{pct(sum(not r['cands'] for r in rows))}；連線錯誤 {sum(bool(r.get('error')) for r in rows)}")
+    print(f"退回率（沒有合格候選 → 逐詞確認）：{pct(sum(not r['cands'] for r in rows))}；連線錯誤 {sum(bool(r.get('error')) for r in rows)}"
+          f"；429 重送 {sum(r.get('n_429', 0) for r in rows)}；格式 {sorted({str(r.get('fmt')) for r in rows})}")
     print(f"對照組詞@1（每個位置取第一名）：{pct(sum(L.same_words(L.top1(r['positions']), t) for r, t in zip(rows, truth)))}")
     if len(lat):
         print(f"延遲（暖機後 {len(lat)} 個，含重試，秒）：中位數 {np.median(lat):.2f}、p90 {np.percentile(lat, 90):.2f}、最大 {lat.max():.2f}")
@@ -117,13 +119,24 @@ def main():
         if i and a.pause:
             time.sleep(a.pause)
         r = dict(x, warmup=warm, model=a.llm_model, backend=repr(backend), prompt=L.PROMPT_VERSION)
-        calls, t0 = [], time.perf_counter()
-        try:
-            cands, log = L.make_candidates(x["positions"], backend, calls=calls)
-            r.update(cands=cands, attempts=len(log), problems=[g["problems"] for g in log], raw=[g["raw"] for g in log])
-        except OSError as e:
-            r.update(cands=[], attempts=0, error=repr(e))
-        r.update(seconds=time.perf_counter() - t0, calls=calls)
+        r["n_429"] = 0
+        for _ in range(3):  # 429（超過每分鐘額度）：等 20 秒重送，等待不算延遲
+            calls, t0 = [], time.perf_counter()
+            try:
+                cands, log = L.make_candidates(x["positions"], backend, calls=calls)
+                r.update(cands=cands, attempts=len(log), problems=[g["problems"] for g in log], raw=[g["raw"] for g in log])
+                r.pop("error", None)
+                break
+            except urllib.error.HTTPError as e:
+                r.update(cands=[], attempts=0, error=repr(e))
+                if e.code != 429:
+                    break
+                r["n_429"] += 1
+                time.sleep(20)
+            except OSError as e:
+                r.update(cands=[], attempts=0, error=repr(e))
+                break
+        r.update(seconds=time.perf_counter() - t0, calls=calls, fmt=getattr(backend, "_fmt", None))
         if a.baseline:
             from aslcv.sentence import make_sentence_v2
             words = [w.lower() for w in L.top1(x["positions"])]

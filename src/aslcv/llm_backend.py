@@ -77,8 +77,18 @@ class Backend:
         try:
             out = self._post(url, head, body)
         except urllib.error.HTTPError as e:
-            if self.kind == "openai" and e.code == 400 and self._fmt == "json_schema":
-                self._fmt = "json_object"  # 這個伺服器或模型不支援 json_schema
+            if self.kind != "openai" or e.code != 400:
+                raise
+            try:
+                err = json.loads(e.read() or b"{}").get("error", {})
+            except ValueError:
+                err = {}
+            if err.get("code") == "json_validate_failed":
+                # 模型產生的 JSON 不合 schema（Groq 回 400）：把它失敗的輸出交給呼叫端的檢查，當成一次不合格的回答
+                return str(err.get("failed_generation") or ""), dict(seconds=time.perf_counter() - t0, json_validate_failed=True)
+            msg = str(err.get("message", "")).lower()
+            if self._fmt == "json_schema" and ("response_format" in msg or "json_schema" in msg):
+                self._fmt = "json_object"  # 這個伺服器或模型不支援 json_schema（只在錯誤訊息這樣說時才換，並記住）
                 url, head, body = self.request(messages, schema)
                 out = self._post(url, head, body)
             else:
