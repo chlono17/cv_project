@@ -2018,3 +2018,89 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
   - 訓練與評估程式 `scripts/v2_msasl.py`（PR #19）：依登記實作，`--dry-run` 試跑通過（試跑時發現並修正「test 鎖在報表前就寫入」的問題，改成全部寫完才上鎖）
   - 已排定獨立背景程序 `outputs/v2_msasl/logs/chain.sh`：等第一輪準備結束 → 原指令重跑補抓（`pass2_prep.log`）→ 等 GPU 0 空閒（< 1 GB）→
     `v2_msasl.py --phase select`（只用 val；`select.log`、`outputs/v2_msasl/val_summary.txt`）。**test 尚未跑，要在對話中執行並當場核對**
+
+## LLM 從前三名造句：事先登記（2026-12-17；登記時間以本節的 commit 時間為準，在建任何 lattice、跑任何模型之前）
+
+README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）一直沒做（見「LLM：凍結後的變更計畫」）。這條線把它做出來：
+比劃者連續比完一句（`--auto-segment`），每個位置有前三名與機率；LLM 挑出合理的詞組合，給最多 3 個候選句子；
+比劃者用 1/2/3 根手指選句子，交叉 = 都不對 → 退回逐詞確認。**demo 不加 `--lattice` 時行為完全不變**。
+
+### 不動的東西
+- 辨識系統（凍結）、`src/aslcv/sentence.py` 與 `docs/llm_eval_set.csv`（sha256 `ca7ce059…`，2026-12-17 核對仍相同；`sentence.py` 自 `82ec50d` 起沒改）
+- 新功能寫在 `src/aslcv/lattice.py`（只 import `sentence.check`、`is_copy`）；後端抽象 `src/aslcv/llm_backend.py`
+- 評估集不跑、不用來調任何東西（E5 是另一件事）；session B 不用
+
+### 輸入、輸出、檢查
+- 輸入：每個位置 `[{gloss, p}] × 3`，依比的順序；給模型的文字是 `1: WANT 0.62 | WHAT 0.20 | PINK 0.04`，一行一個位置
+- 輸出（structured output）：`{"candidates": [{"glosses": [...], "en": "...", "zh_tw": "..."}]}`，最多 3 個，最可能的放第一個
+- prompt `lattice-v1`（`lattice.SYSTEM_LATTICE`，跟程式一起 commit，在任何執行之前）：通用規則沿用改良 prompt（保留詞、可補功能詞、
+  沒疑問詞不可問句、沒主詞用 I／you、不可照抄、繁中用台灣繁體），加上「每個位置各挑一個」「優先高機率，只有明顯更合理才挑低的」。
+  兩個例句的詞（READ、BOOK、SISTER、COOK、WHERE…）**全部不在 30 詞詞表裡**，所以不可能和 dev 集、評估集、測試集重疊（單元測試檢查）
+- 每個候選各自檢查，不合就丟掉：
+  1. glosses 從每個位置各挑一個前三名、每個位置剛好用一次（二分圖匹配；順序可以依英文語序調整）
+  2. 英文通過 `sentence.check()`（§7.1 原規則，含 NO = no／not）
+  3. 句子完整：不是照抄詞序列（`is_copy`）、結尾是 . ? !；繁中不是空的
+  4. 同一組詞（不管順序）只留第一個
+- 一個都不合 → 把問題回給模型重試一次（同改良 prompt 的做法）；還是沒有 → demo 退回逐詞確認。候選的順序用模型給的，不另外依機率重排
+
+### 評估資料（不用新錄影）
+- **dev**：`docs/llm_dev_set.csv` 20 個序列。每個詞從 WLASL 交叉驗證的 out-of-fold 預測（`outputs/final/probs/demo30_gru_h256.npz`、
+  `demo30_transformer_h128.npz`，部署的大小；seed 0 的 5 折，GRU 與 Transformer 機率平均）**隨機抽一支同詞影片**，取它的前三名與機率；
+  每序列抽 5 次（seed 0）→ 100 個 lattice（`scripts/lattice_build.py --set dev`）。只在伺服器或本機跑，不送外部 API。prompt 只能依 dev 調
+- **測試**：新寫的 `docs/llm_lattice_test_set.csv` 20 個序列（2026-12-17 寫，在任何執行之前；題型：無主詞陳述 3、疑問詞問句 4、ASL 語序 3、
+  第三人稱 5、時間詞 2、一詞多義 1、否定／肯定 2）。程式檢查過：每個序列跟評估集、dev 集、改良 prompt 例句都沒有「相同或子序列」的關係；
+  所有期望英文都通過 `sentence.check()`。lattice 來源：**webcam session A** 的預測（`outputs/webcam/eval_chuyi_A.csv`，`model = 機率平均`、
+  `source = laptop`，與 demo 相同的筆電關鍵點）；每序列抽 5 次（seed 1）→ 100 個（`lattice_build.py --set test`）
+  - 為什麼用 session A：跟 demo 同一個場景（webcam、筆電 MediaPipe），30 個詞每個都有 5 段。session A 的辨識結果以前看過、用來做過手勢的決定，
+    但 LLM 從來沒有依它調過；辨識系統凍結，所以不影響這個測試。不用 MS-ASL：不是 webcam 場景、主要來自 1 人
+  - 測試集只跑一次：用選定的模型（與對照組）各跑一次，`lattice_eval.py --final`（輸出已存在就拒絕）；跑完照實記錄，不再改任何東西
+- **延遲**：`docs/lattice_latency_set.json`，dev 集 20 個序列配上**人工合成**的干擾詞與機率（`scripts/lattice_latency_set.py`，seed 0，
+  正確詞放第 1／2／3 名的機率 0.6／0.25／0.15）。完全不讀 data/、models/、outputs/，**是唯一可以送外部 API 的 lattice**；只量延遲，不算準確率
+
+### 指標（`scripts/lattice_eval.py`、`lattice_score.py`）
+- **詞@3（主要指標）**：前 3 個候選裡有「詞全對」的比例（同一組詞，不管順序）。比劃者看得到 3 句，這代表「不用退回逐詞確認」的機會
+- 詞@1：第 1 個候選詞全對；**意思@1／意思@3**：詞全對而且英文意思對（跟期望答案之一相同自動算對，其餘人工判，原則沿用 9/28；
+  dev 可由 Claude 判，**測試集由組員判**）
+- 覆蓋率：正確詞序列在 lattice 裡（每個位置的正確詞都在前三名）＝ LLM 能做到的上限；退回率：沒有合格候選
+- **對照組**：每個位置直接取第一名，送 `make_sentence_v2`（demo 現在的設定）→ 詞@1、意思@1
+- 延遲：暖機後（第一個 lattice 先跑一次不算）每個 lattice 的時間，含重試；中位數、p90、最大
+- 不確定性：比例附 Wilson 95% 區間。同一序列的 5 次抽樣共用詞序列，session A 每個詞只有 5 段，所以區間偏窄；另外列「20 個序列各自的結果」
+
+### 模型與設定
+- 在伺服器 RTX 4000 Ada（20 GB；GPU 0）比：**qwen3.5:4b、qwen3.5:9b、gpt-oss:20b**；qwen3.8:27b 也跑（Mac mini 32GB 的部署候選，9/28 在這張卡上跑過）
+- 設定：temperature 0、seed 0、thinking 關（gpt-oss 關不掉，用 reasoning low）、num_ctx 4096；Ollama 用完卸載（keep_alive 0）
+- 跑之前看 `nvidia-smi`，GPU 0 有人用就等
+
+### 決策規則（看任何結果之前定下）
+1. **prompt 定版**：只用 qwen3.5:4b 在 dev 調；`lattice-v1` 之後最多再改 3 版，每一版在跑之前 commit；
+   定版 = dev 詞@3 最高的那一版（同分比意思@3，再同分取較早的版本）。然後所有模型用定版 prompt 跑 dev
+2. **要不要推薦 lattice 模式**：選定的模型在 dev 上 **詞@3 ≥ 對照組詞@1 + 10 個百分點，且意思@3 ≥ 對照組意思@1 + 10 個百分點** → 推薦；
+   否則 `--lattice` 只保留為選項，報告照實寫。不論結果，demo 預設都不變（不加 `--lattice` = 逐詞確認）；上台用不用由組內決定並記在本節
+3. **選模型**（每個部署選項各選一次）：在那個選項跑得動、而且通過延遲上限的模型中，選 dev 詞@3 最高的；
+   跟最高的差距 ≤ 3 個百分點（100 個 lattice 中 3 個）時選比較快的
+4. **測試集**：選定的模型與對照組各跑一次，結果照實記錄，不再改 prompt、模型或規則
+
+### 部署選項與延遲上限
+- 上限：延遲集暖機後 **p90 ≤ 3.0 秒、最大 ≤ 5.0 秒**（沿用 566c21e「筆電每句 ≤ 3 秒」的標準；比劃者要等完才能選）
+- 各量一次（`lattice_eval.py --lattices docs/lattice_latency_set.json`），記錄網路狀況與時間：
+  - MacBook Air 16GB 本機：qwen3.5:4b、qwen3.5:9b（量之前關掉其他程式、清空記憶體）
+  - Mac mini 32GB：qwen3.8:27b（約 19 GB）
+  - 實驗室 RTX 4000 Ada（cguhpc2）：從筆電經 `ssh -L 11434:localhost:11434 at`（Ollama 仍只聽 127.0.0.1）；量的是筆電端看到的時間
+  - Groq（外部 API）：qwen/qwen3.8-27b（preview，可能下架）、openai/gpt-oss-20b、openai/gpt-oss-120b（production）。
+    **只送延遲集**；API key 只放環境變數（`GROQ_API_KEY`），不進 git。展示時要不要用外部 API（會送出現場比的詞序列）**要先由組內決定並記在本節**
+- 主方案的優先順序：筆電本機（不靠網路）通過準確率與延遲 → 用本機；否則實驗室經 ssh 通道；Groq 只在組內同意後才列入
+- 備案（程式已做）：主方案連不到或逾時 → `--lattice-fallback` 的筆電本機模型 → 還不行或沒有合格候選 → 逐詞確認
+
+### demo 接口（與 UI 線約定；PR #12）
+- `--lattice` 開啟（建議配 `--auto-segment`）；不加時 demo 的畫面、按鍵、手勢、`--log` 事件完全不變
+- 流程：每比完一個詞，前三名直接排進 lattice（不等確認）→ 合掌或 s 送出 → `st.candidates`（最多 3 個 `dict(en, zh, words, ranks)`）、
+  `st.sel` → 「選句子」狀態（`candidates` 不是空的、沒有等待確認的詞）→ 1/2/3 根手指（或 1/2/3 鍵、Enter = 第 1 句）選句；
+  交叉 ✖、搖手、r = 都不對 → 剩下的位置一個一個逐詞確認
+- 手勢判斷不改（`gesture.py` 不動）：選句子時讓 ControlState 進「等待確認」模式，1/2/3／讚／交叉的判斷與門檻都跟確認詞相同
+- `--log` 只在 `--lattice` 時多記 `lattice_add`、`lattice_send`、`choose`、`lattice_reject`
+
+### 已知限制
+- dev 同時用來調 prompt 和選模型，dev 的數字偏樂觀；測試集只跑一次就是為了這點
+- dev 的錯誤來自 WLASL（不同比劃者、不同場景），測試來自 session A（1 人、每詞 5 段），兩邊的錯誤型態不同
+- 只有正確詞序列在 lattice 裡時 LLM 才可能答對；正確詞掉出前三名的情況只能靠退回逐詞確認（再比一次）
+- 候選順序用模型給的；§7.1 檢查程式原本的限制（例如 not 可以在沒有 NO 時加否定）照舊
