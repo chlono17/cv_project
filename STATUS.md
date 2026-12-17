@@ -1932,7 +1932,9 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
 - `scripts/crowd_review.py`：list／render／approve／reject；`scripts/crowd_train.py`：候選模型與保留者比較
 - 測試：`python tests/test_crowd.py`（上傳檢查、存檔審核流程、本機伺服器端到端）
 
-## MS-ASL 資料擴充（30 詞）：事先登記【草稿，待使用者與 chuYi 確認】（2026-12-17 撰寫；確認後再 commit 的時間才算登記時間，在下載 train／val 影片與任何訓練之前）
+## MS-ASL 資料擴充（30 詞）：事先登記（2026-12-17 撰寫，使用者確認；登記時間以「正式登記」這次 commit 的時間為準，在下載 train／val 影片與任何訓練之前）
+
+（草稿已於 PR #14 合併；以下「訓練與選模型」「結果的解讀」兩段為使用者確認後的正式版，取代草稿的候選設定。chuYi 有意見可在第一次訓練前修改，修改要補記時間與原因）
 
 性質：**v2 候選模型**。凍結的 v1（部署模型、參考影片、決策規則、session B）完全不動；demo 繼續用 v1，是否改用 v2 報告後另外決定。
 模型存 `models/v2/msasl/`、輸出 `outputs/v2_msasl/`（都不進 git）。
@@ -1967,15 +1969,24 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
 
 ### 訓練與選模型
 - 起點與 v1 相同：一般版預訓練（`models/pretrain/rest_a2d_*`）、encoder 學習率 0.3 倍、每支 10 個增強版本、label smoothing 等沿用 `train_final.py`
-- 候選設定（每個網路各自選）：大小 ∈ {128, 256} × 微調 epoch ∈ {60, 100, 150}；GRU 學習率 1e-3、Transformer 5e-4（同 v1）
-- 每個設定跑 seed 0、1、2，以 **MS-ASL val 的 top-1 三 seed 平均**選；同分時取較小、epoch 較少者
-- 最終 v2 = 選定的 GRU 與 Transformer（seed 0）softmax 平均（與 v1 部署設定相同的組合方式）
+- **預設沿用 v1 設定**：GRU 大小 256、Transformer 大小 128、微調 100 epoch；GRU 學習率 1e-3、Transformer 5e-4（同 `train_final.py`）
+- 唯一的候選變動是**大小**（GRU 改 128、Transformer 改 256）。每個網路的兩種大小各跑 seed 0、1、2，在 MS-ASL val 上比 top-1：
+  **只有「3 seed 平均高 1 個百分點以上，且 3 個 seed 中至少 2 個贏」才換**，否則維持 v1 的大小（判斷規則在看任何結果前定下，參考使用者另一門課的做法：小差距常是雜訊）
+- 組合：沿用 v1 的 webcam 決策規則 1，在 MS-ASL val 上判斷——預設 GRU＋Transformer softmax 平均；
+  只有單一模型的 val top-1（3 seed 平均）比機率平均**高 5 個百分點以上**才改用單一模型（「各自最好」合起來不一定更好，所以組合也要在 val 上確認）
+- 最終 v2 = 依上述選定的模型（seed 0）；val 上報告 GRU、Transformer、機率平均三者（3 seed 平均與範圍）
 
 ### 最後評估（MS-ASL test，只跑一次）
 - 主要：v2 機率平均的 top-1、top-3；彙總方式與 v1 外部測試相同（全部片段、各比劃者、各比劃者平均；以比劃者為單位的 bootstrap 95% 區間，10,000 次）
 - v2 − v1（同 112 段配對）：報差值與以比劃者為單位的 bootstrap 95% 區間；只有 9 人，**區間包含 0 時寫「這個樣本量無法判斷」**
 - 參考（次要）：同一組設定只用 WLASL 訓練的模型，在 test 上的表現（區分「加了 MS-ASL 資料」與「重新選設定」的效果）；三個 seed 的機率平均範圍
 - 不依 test 結果調任何設定；結果只報告
+
+### 結果的解讀（報告與簡報要寫）
+- v2 訓練用了 MS-ASL train，所以 **MS-ASL test 對 v2 不是「外部資料集」**，只是「同一資料集裡沒看過的比劃者」；對 v1 則仍是外部測試
+- v2 在 test 上比 v1 高，可能只是習慣了 MS-ASL 的影片風格（畫質、角度、取景），**不能據此說 v2 換環境也比較好**
+- v2 在其他環境的表現交給「v2 webcam 驗證」（新錄影，不用 session B）；在那之前 v2 的結果都要註明這個限制
+- 報告與簡報：v1 的結果（含「三種評估的比較」）不改；v2 另立一頁，不放進 v1 的比較圖
 
 ### 時程
 - 報告（12/24）優先；登記確認後才下載。報告前若做不完，報告「未來工作」寫 pilot 數字與本登記
