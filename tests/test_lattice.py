@@ -171,6 +171,7 @@ def test_backend_requests():
     os.environ.pop("X_TEST_KEY", None); os.environ["GROQ_API_KEY"] = "k-test"
     url, head, body = o.request([], L.SCHEMA)
     assert url == "https://api.groq.com/openai/v1/chat/completions" and head["Authorization"] == "Bearer k-test"
+    assert head["User-Agent"] == "aslcv-lattice/1.0"  # Python 預設的 User-Agent 會被 Groq 前面的 Cloudflare 擋（403, error 1010）
     assert body["response_format"]["type"] == "json_schema" and body["reasoning_effort"] == "low" and body["temperature"] == 0
     del os.environ["GROQ_API_KEY"]
     assert "Authorization" not in o.request([], L.SCHEMA)[1]

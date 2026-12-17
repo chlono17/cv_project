@@ -59,7 +59,7 @@ class Backend:
         fmt = (dict(type="json_schema", json_schema=dict(name="output", schema=schema)) if self._fmt == "json_schema"
                else dict(type="json_object"))
         body = dict(model=self.model, messages=messages, temperature=0, seed=0, response_format=fmt, **self.extra)
-        head = {"Content-Type": "application/json"}
+        head = {"Content-Type": "application/json", "User-Agent": "aslcv-lattice/1.0"}  # Groq 前面的 Cloudflare 會擋 Python 預設的 User-Agent（403, error 1010）
         key = self.api_key()
         if key:
             head["Authorization"] = f"Bearer {key}"
