@@ -2104,3 +2104,28 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
 - dev 的錯誤來自 WLASL（不同比劃者、不同場景），測試來自 session A（1 人、每詞 5 段），兩邊的錯誤型態不同
 - 只有正確詞序列在 lattice 裡時 LLM 才可能答對；正確詞掉出前三名的情況只能靠退回逐詞確認（再比一次）
 - 候選順序用模型給的；§7.1 檢查程式原本的限制（例如 not 可以在沒有 NO 時加否定）照舊
+
+### 程式（2026-12-17，登記 `80aa5b1` 之後；**還沒建任何 lattice、還沒跑任何模型**）
+- `src/aslcv/lattice.py`：prompt `lattice-v1`、檢查（二分圖匹配 + `sentence.check` + 完整句）、重試一次、評分函式、demo 狀態轉換（offer／choose／reject／next_pending）
+- `src/aslcv/llm_backend.py`：Ollama 與 OpenAI 相容 API（json_schema 不支援時退回 json_object）；API key 只讀環境變數；`is_external()`；Ollama 用完卸載
+- `scripts/lattice_build.py`（dev／test lattice）、`lattice_eval.py`（跑模型 + 指標 + Wilson 區間 + 各序列）、`lattice_score.py`（意思對判分表）、
+  `lattice_latency_set.py`（延遲集）
+  - `lattice_eval.py` 擋兩件事：外部網址只收 docs/ 裡的 lattice；測試集沒加 `--final` 或輸出已存在就拒絕
+- `scripts/demo.py`：`--lattice`、`--lattice-fallback`、`--llm-backend`／`--llm-url`／`--llm-extra`／`--llm-timeout`；選句子的畫面暫用 `draw_lattice()`
+  （PR #12 合併後改用它的句子卡片）。`send()` 多一個 `host` 參數，預設值與原本相同
+- 檢查（Windows 筆電，沒有真資料、模型與攝影機）：
+  - `tests/test_lattice.py` 12 組通過（不需要模型）；`test_sentence`、`test_gesture`、`test_cross`、`test_segment`、`test_speech` 通過；
+    `test_x7_run` 在 Windows 失敗，master 也一樣（Windows 路徑用 `\`，測試預期 `/`），與這條線無關
+  - 用**假資料**（隨機產生的機率檔與 session A 格式的 csv）與**假的 Ollama 伺服器**把 build → eval → score 跑通；兩道拒絕都會觸發
+  - demo 主迴圈：重播模式、假辨識、假 LLM，照劇本按鍵：選句、都不對 → 逐詞確認 → 造句、LLM 連不到 → 逐詞確認，三種的 `--log` 事件都對；
+    **不加 `--lattice`**：同一套按鍵在 master 與這個分支的 `--log` 事件（去掉時間）**逐列相同**
+  - 沒驗證：真的攝影機與手勢（選句子時的 1/2/3、交叉）、真的模型輸出
+- `sentence.py` 與評估集 sha256 未變；評估集沒有被任何模型跑過
+
+### 下一步（伺服器，依登記順序）
+1. `python scripts/lattice_build.py --set dev`（需要 `outputs/final/probs/demo30_transformer_h128.npz`；沒有的話先 `save_probs.py --vocab demo30 --net transformer --hidden 128`）
+2. 看 `nvidia-smi`；`CUDA_VISIBLE_DEVICES=0 nohup ~/local/bin/ollama serve`
+3. `python scripts/lattice_eval.py --lattices outputs/lattice/dev_lattices.jsonl --llm-model qwen3.5:4b --baseline` → `lattice_score.py` 判分
+4. prompt 依登記最多再改 3 版（每版先 commit）→ 定版後 qwen3.5:9b、gpt-oss:20b、qwen3.8:27b 跑 dev
+5. 各部署選項跑延遲集（筆電、Mac mini、ssh 通道；Groq 只送 `docs/lattice_latency_set.json`）
+6. 依規則選模型 → `lattice_build.py --set test` → `lattice_eval.py … --final`（只跑一次）→ 組員判意思 → 結果寫進本節
