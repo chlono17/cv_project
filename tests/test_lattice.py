@@ -164,7 +164,7 @@ def test_demo_flow_reject_to_word_by_word():
 def test_backend_requests():
     b = Backend("ollama", model="qwen3.5:4b")
     url, head, body = b.request([dict(role="user", content="x")], L.SCHEMA)
-    assert url == "http://localhost:11434/api/chat" and body["format"] == L.SCHEMA and body["think"] is False
+    assert url == "http://127.0.0.1:11434/api/chat" and body["format"] == L.SCHEMA and body["think"] is False
     assert body["options"] == dict(temperature=0, seed=0, num_ctx=4096) and "Authorization" not in head
     o = Backend("openai", "https://api.groq.com/openai/v1/", "openai/gpt-oss-20b", extra=dict(reasoning_effort="low"), api_key_env="X_TEST_KEY")
     import os

@@ -1,6 +1,6 @@
 """LLM 後端抽象：同一套程式切換 Ollama（本機或 ssh 通道）與 OpenAI 相容 API（llama.cpp server、vLLM、Groq）。
 
-  --llm-backend ollama --llm-url http://localhost:11434 --llm-model qwen3.5:4b          # 預設；筆電本機，或 ssh -L 11434:localhost:11434 at 接實驗室
+  --llm-backend ollama --llm-url http://127.0.0.1:11434 --llm-model qwen3.5:4b          # 預設；筆電本機，或 ssh -L 11434:localhost:11434 at 接實驗室
   --llm-backend openai --llm-url http://localhost:8080/v1 --llm-model qwen3.5-4b          # llama.cpp server / vLLM
   --llm-backend openai --llm-url https://api.groq.com/openai/v1 --llm-model openai/gpt-oss-20b --llm-extra '{"reasoning_effort": "low"}'
 
@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
-DEFAULT_URL = {"ollama": "http://localhost:11434", "openai": None}
+DEFAULT_URL = {"ollama": "http://127.0.0.1:11434", "openai": None}  # 不用 localhost：Windows 會先試 IPv6 ::1，Ollama 只聽 127.0.0.1，每次多約 2 秒
 
 
 def is_external(url):
@@ -126,7 +126,7 @@ class Backend:
 def add_args(ap, default_model="qwen3.5:4b", model=True):
     """model=False：呼叫端已經有 --llm-model（demo.py）。"""
     ap.add_argument("--llm-backend", default="ollama", choices=["ollama", "openai"])
-    ap.add_argument("--llm-url", help="預設 ollama = http://localhost:11434；openai 必填（例如 http://localhost:8080/v1）")
+    ap.add_argument("--llm-url", help="預設 ollama = http://127.0.0.1:11434；openai 必填（例如 http://127.0.0.1:8080/v1）")
     if model:
         ap.add_argument("--llm-model", default=default_model)
     ap.add_argument("--llm-extra", default="{}", help="OpenAI 相容 API 額外參數（JSON），例如關 thinking")

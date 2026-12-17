@@ -241,7 +241,7 @@ def word_sentence_host(a, backend):
     """退回逐詞確認之後的造句（make_sentence_v2，只走 Ollama）：主後端是 Ollama 就用它，否則用 --lattice-fallback 的筆電本機模型。"""
     if backend is not None and backend.kind == "ollama":
         return a.llm_model, backend.url
-    return (a.lattice_fallback or a.llm_model), "http://localhost:11434"
+    return (a.lattice_fallback or a.llm_model), "http://127.0.0.1:11434"
 
 
 def draw_lattice(view, st, gestures, steps):
