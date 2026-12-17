@@ -2012,3 +2012,9 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
 - 12:01 補記：train 下載完成（11:57）**735 / 745 段、比劃者 61 人**；失敗 10 段＝裁切失敗 6（ffmpeg「Error opening output files: Invalid argument」，
   hMddKWsopRc 2 段、jD_YbAqxNe4 1、qk58RD7dz_k 2、498gWK7nFCI 1，可能與方框或檔名有關，**未查**）、ffmpeg code 8 共 3（原因未查）、切換時的衝突 1；
   val 正在下載（12:01 時 46 段全部成功）。下一個對話先查裁切失敗的原因，再依步驟 2 重跑補抓
+- 13:20 補記：val 下載 **181 / 182**（17 人；失敗 1 段 ffmpeg code 8）。
+  - **裁切失敗 6 段的原因**：這 4 支 YouTube 影片本身只有 5～8 秒，yt-dlp 剪這麼短的影片時產生空檔案（262 bytes、沒有畫面），裁切才報錯；
+    重跑不會好，要改下載方式才救得回。只占 0.8%，**依登記排除**、不改下載方式
+  - 訓練與評估程式 `scripts/v2_msasl.py`（PR #19）：依登記實作，`--dry-run` 試跑通過（試跑時發現並修正「test 鎖在報表前就寫入」的問題，改成全部寫完才上鎖）
+  - 已排定獨立背景程序 `outputs/v2_msasl/logs/chain.sh`：等第一輪準備結束 → 原指令重跑補抓（`pass2_prep.log`）→ 等 GPU 0 空閒（< 1 GB）→
+    `v2_msasl.py --phase select`（只用 val；`select.log`、`outputs/v2_msasl/val_summary.txt`）。**test 尚未跑，要在對話中執行並當場核對**
