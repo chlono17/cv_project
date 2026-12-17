@@ -2009,3 +2009,6 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
 3. 記錄實際可用的段數、比劃者數、每詞段數；全部幀偵測不到手的段數
 4. 寫訓練程式（依登記「訓練與選模型」：預設 v1 設定；大小的換與不換、組合規則都照登記），先用 `--dry-run` 試跑
 5. 確認 GPU 0 空閒（`nvidia-smi`）再訓練；val 選完後 **test 只跑一次**，結果記到本節
+- 12:01 補記：train 下載完成（11:57）**735 / 745 段、比劃者 61 人**；失敗 10 段＝裁切失敗 6（ffmpeg「Error opening output files: Invalid argument」，
+  hMddKWsopRc 2 段、jD_YbAqxNe4 1、qk58RD7dz_k 2、498gWK7nFCI 1，可能與方框或檔名有關，**未查**）、ffmpeg code 8 共 3（原因未查）、切換時的衝突 1；
+  val 正在下載（12:01 時 46 段全部成功）。下一個對話先查裁切失敗的原因，再依步驟 2 重跑補抓
