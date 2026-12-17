@@ -1990,3 +1990,22 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
 
 ### 時程
 - 報告（12/24）優先；登記確認後才下載。報告前若做不完，報告「未來工作」寫 pilot 數字與本登記
+
+### 進度紀錄（checkpoint，2026-12-17 10:55；使用者約 12:00 關閉 Claude，下一個對話從這裡接手）
+
+**已完成**
+- 正式登記 `17dba3f`（10:42:19）；連結檢查結果見上
+- 10:43 開始在伺服器下載 train。前 11 段中 3 段失敗：詳細模式顯示 YouTube 影片伺服器回傳 **403 Forbidden**，且 yt-dlp 警告找不到 JavaScript 執行環境
+  → 依登記**停止並回報**（不是「確認你不是機器人」訊息；11/29 下載 test 時沒有這個問題，推測 YouTube 之後改了驗證）
+- 使用者同意後：在 `~/local/bin` 安裝 deno 2.9.9（官方 release、sha256 核對通過，不需 sudo），aslcv 環境安裝 `yt-dlp-ejs==0.8.0`
+  （0.9.0 與 yt-dlp 2026.11.23 不相容）。原本失敗的 3 段重試全部成功、沒有 403 → 用**原指令**繼續（已成功的跳過）
+- 10:51 改成與 Claude 對話無關的背景程序（`setsid nohup bash scripts/msasl_trainval_prep.sh`，在 `/home/chuyi/cv_project` 執行）：
+  下載 train → val → 抽關鍵點 train → val；記錄在 `outputs/v2_msasl/logs/`（`prep.log` 是總進度）。只用 CPU，不訓練、不預測
+- 切換時有 1 段（`OSpNDIzYRTw_187.400_tell`）因前後兩個程序同時處理而失敗（暫存檔被刪），不是 YouTube 的問題
+
+**下一個對話要做的事（依序）**
+1. 看進度：`cat outputs/v2_msasl/logs/prep.log`；還在跑就等（`ps -ef | grep msasl_`），不要重複啟動
+2. 跑完後，用**同一支腳本再跑一次**補抓偶發失敗的片段（已完成的會跳過；與 11/29 的處理方式相同），並在本節補記兩次的成功數與失敗原因
+3. 記錄實際可用的段數、比劃者數、每詞段數；全部幀偵測不到手的段數
+4. 寫訓練程式（依登記「訓練與選模型」：預設 v1 設定；大小的換與不換、組合規則都照登記），先用 `--dry-run` 試跑
+5. 確認 GPU 0 空閒（`nvidia-smi`）再訓練；val 選完後 **test 只跑一次**，結果記到本節
