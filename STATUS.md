@@ -2146,3 +2146,31 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
   2. **非登記的試跑**：同一份合成 lattice 上的詞@1／詞@3／退回率。**只描述，不套任何決策規則、不依它改 prompt**：
      合成的干擾詞是隨機抽的，跟真的辨識錯誤（例如 WANT↔WHAT）不同，數字不代表 demo 的情況
 - 照實註明：延遲集的序列就是 dev 集的序列，所以這次看到的輸出都屬於 dev，不碰測試集與評估集
+
+### Groq 延遲試跑結果（2026-12-17 14:33～14:49，依補登記 `5ee75d8`；`outputs/lattice/runs_lattice_latency_set_groq_*.jsonl`、`logs/`）
+
+- 使用者自己註冊 Groq 免費方案、建 API key；key 存在使用者環境變數 `GROQ_API_KEY`，不在 repo 裡。
+  照實註明：使用者把 key 貼進了對話（由 Claude 存進環境變數），已建議測完後在 Groq 撤銷、換新的 key
+- 只送 `docs/lattice_latency_set.json`（人工合成，20 個）。免費方案限制（回應標頭）：每個模型每分鐘 8000 token、每天 100 次請求；
+  每個 lattice 約 1700 token，所以每個 lattice 之間停 18 秒（不算進延遲）
+- 中途發現並修正的問題（都在算任何結果之前修正，第一次的結果保留為 `*_run1_invalid`，不採用）：
+  1. Groq 前面的 Cloudflare 擋 Python 預設 User-Agent（403, error 1010）→ 改送通用 User-Agent（`fcf21fb`）
+  2. Groq 在「模型的 JSON 不合 schema」時回 400（json_validate_failed），程式誤以為不支援 json_schema，之後都改用 json_object
+     → gpt-oss-20b 第一次從第 5 個 lattice 起設定不同；qwen3.8-27b 第一次有 2 個 lattice 撞到 429（每分鐘額度）。
+     修正（`bb69deb`）：json_validate_failed 當成一次不合格的回答；429 等 20 秒重送；延遲不算連線錯誤。兩個模型重跑；gpt-oss-120b 第一次沒有錯誤、格式沒變，採用
+- 網路：這台筆電當天網路不穩（下載 Ollama 中斷一次、一次 SSL 交握失敗），延遲包含這個網路
+
+| Groq 模型（設定） | 延遲中位數 / p90 / 最大（秒） | 通過上限？（p90 ≤ 3、最大 ≤ 5） | 重試 | 退回 | 平均候選數 |
+|---|---|---|---|---|---|
+| qwen/qwen3.8-27b（reasoning none） | 0.95 / 2.14 / 2.48 | **是** | 8 / 20 | 4 / 20 | 1.45 |
+| openai/gpt-oss-20b（reasoning low） | 1.37 / 3.57 / 4.12 | 否（p90） | 4 / 20 | 2 / 20 | 1.70 |
+| openai/gpt-oss-120b（reasoning low） | 1.79 / 3.42 / 3.86 | 否（p90） | 3 / 20 | 0 / 20 | 2.00 |
+
+- **非登記的試跑**（合成 lattice，只描述、不套規則、不依此改 prompt）：詞@3 qwen3.8-27b 6/20、gpt-oss-20b 7/20、gpt-oss-120b 13/20；
+  對照組（每個位置取第一名）2/20。合成 lattice 的正確詞有 40% 不在第一名，而且干擾詞是隨機的，跟真的辨識錯誤不同
+- 看到的問題（只記錄）：
+  - qwen3.8-27b 在 Groq 上**沒有被強制照 schema 輸出**：欄位名稱寫錯（`zh_zh_tw`、`sz_tw`、`g fishing`）或多一個 `note`、少了 `zh_tw`，
+    20 個 lattice 中這種候選出現 11 次；最常見的不合格原因是加了不允許的內容詞（33 次）。Groq 的 json_schema 有 strict 模式可以強制格式，
+    這次沒開；要不要開，等伺服器那一輪之前決定並寫在這裡
+  - Groq 上 temperature 0 也不保證每次一樣：同一個 lattice 的試探請求與正式跑的輸出不同
+  - 免費方案每天每個模型 100 次請求：一句話 1～2 次，demo 與彩排夠用，但不夠跑大量評估
