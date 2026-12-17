@@ -1936,6 +1936,7 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
 
 性質：**v2 候選模型**。凍結的 v1（部署模型、參考影片、決策規則、session B）完全不動；demo 繼續用 v1，是否改用 v2 報告後另外決定。
 模型存 `models/v2/msasl/`、輸出 `outputs/v2_msasl/`（都不進 git）。
+（`.gitignore` 已改成 `models/` 底下除 `mediapipe/` 外全部忽略；2026-12-17 檢查 git 歷史，沒有任何模型檔被 commit 過。）
 
 ### 連結檢查結果（2026-12-17 10:05～10:13，`msasl_pilot.py --split train|val --n 100000`，只檢查連結、沒下載；紀錄 `data/msasl/pilot_trainval/{train,val}/pilot_log.csv`）
 - 範圍：DEMO30 的 30 個詞；已排除與 WLASL 同一支 YouTube 影片且同一個詞的片段（train 1,045 → 989、val 318 → 297）
