@@ -137,15 +137,6 @@ def main():
                 r.update(cands=[], attempts=0, error=repr(e))
                 break
         r.update(seconds=time.perf_counter() - t0, calls=calls, fmt=getattr(backend, "_fmt", None))
-        if a.baseline:
-            from aslcv.sentence import make_sentence_v2
-            words = [w.lower() for w in L.top1(x["positions"])]
-            t1 = time.perf_counter()
-            try:
-                en, zh, _ = make_sentence_v2(words, a.llm_model, host=backend.url, options=dict(temperature=0, seed=0, num_ctx=2048), think=False)
-            except OSError as e:
-                en, zh = None, repr(e)
-            r["baseline"] = dict(glosses=[w.upper() for w in words], en=en, zh_tw=zh, seconds=time.perf_counter() - t1)
         if warm:
             gpu = backend.ps()
             if gpu:
@@ -155,6 +146,18 @@ def main():
         h = L.hit_rank(r["cands"], x["sequence"].split())
         print(f"{'暖機 ' if warm else ''}{x['id']:<8}{x['sequence']:<22} 候選 {len(r['cands'])}  命中 {h or '-'}  {r['seconds']:.2f}s"
               + (f"  {r['error']}" if r.get("error") else ""), flush=True)
+    if a.baseline:
+        # 對照組在所有 lattice 跑完之後才跑：make_sentence_v2 用 num_ctx 2048、lattice 用 4096，交錯呼叫時 Ollama 每次都重新載入模型，
+        # lattice 的延遲會多約 6 秒（2026-12-18 v1 那一輪發現）。輸出不受影響（temperature 0、seed 0）
+        from aslcv.sentence import make_sentence_v2
+        for r in rows:
+            words = [w.lower() for w in L.top1(r["positions"])]
+            t1 = time.perf_counter()
+            try:
+                en, zh, _ = make_sentence_v2(words, a.llm_model, host=backend.url, options=dict(temperature=0, seed=0, num_ctx=2048), think=False)
+            except OSError as e:
+                en, zh = None, repr(e)
+            r["baseline"] = dict(glosses=[w.upper() for w in words], en=en, zh_tw=zh, seconds=time.perf_counter() - t1)
     with open(f, "w", encoding="utf-8") as fh:
         for r in rows:
             fh.write(json.dumps(r, ensure_ascii=False) + "\n")
