@@ -21,12 +21,12 @@ SYSTEM_LATTICE = (
     "the first guess, but not always.\n"
     "Task: choose one gloss per position so that together they make a sensible message, write it as one natural, complete, "
     "grammatical English sentence, and translate that sentence into Traditional Chinese as used in Taiwan. "
-    "Give up to 3 candidates that use different glosses, the most likely one first.\n"
+    "Give 3 candidates that use different glosses, the most likely one first.\n"
     "Rules:\n"
     "1. Each candidate uses exactly one gloss from every position: no position skipped, no position used twice, "
-    "no gloss from outside the lists. Put the chosen glosses in \"glosses\". "
+    "no gloss from outside the lists. The number of glosses must equal the number of numbered lines. Put the chosen glosses in \"glosses\". "
     "They may be in sign-language order (time words first, question words last); the English sentence uses English word order.\n"
-    "2. Prefer high-probability glosses. Choose a lower one only when it makes a clearly more sensible message.\n"
+    "2. Build the candidates like this. Candidate 1: the first guess at every position, unless the message makes no sense (for example \"I read red.\"); then use the second guess at the position that fixes it. Candidates 2 and 3: change one or two positions where the first guess is uncertain (low probability, or close to the second guess) to their second or third guess. Every candidate must be a sensible message.\n"
     "3. Keep every chosen gloss as a word in the English sentence (inflection allowed: tense, plural, -ing, third person -s). "
     "Do not add any other content word. You may add only pronouns, possessives, articles, prepositions, "
     "auxiliary verbs (do, be, have, will, can...) and the dummy subjects it / there.\n"
@@ -55,7 +55,7 @@ SCHEMA = {"type": "object", "required": ["candidates"], "properties": {"candidat
     "type": "array", "maxItems": 3, "items": {
         "type": "object", "required": ["glosses", "en", "zh_tw"], "properties": {
             "glosses": {"type": "array", "items": {"type": "string"}}, "en": {"type": "string"}, "zh_tw": {"type": "string"}}}}}}
-PROMPT_VERSION = "lattice-v1"
+PROMPT_VERSION = "lattice-v2"
 
 
 # ---------- 輸入 ----------
