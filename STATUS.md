@@ -2252,6 +2252,11 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
   插電時一次呼叫（約 1.3 秒）比比一個詞（約 2 秒）快，預期不會擋到；要不要改成 2 個詞以上才送，等插電實測後再決定
 - 這些都是功能測試，不是登記的延遲量測；登記的延遲上限與選模型規則不變
 
+### 使用者決定：lattice 用 v1、前三名（2026-12-18，在建任何真實 lattice 之前）
+
+- 時程圖第 ⑧ 項曾寫「v2 前 5 名 + LLM 造句」，與登記（前三名、v1 的 out-of-fold 機率）不一致；使用者決定**維持登記：v1、前三名**
+- 所以 dev lattice 照原登記用 `outputs/final/probs/demo30_*`（v1 部署大小，seed 0 的 5 折 out-of-fold），測試集用 webcam session A 的 v1 辨識結果；程式與登記都不改
+- demo 若之後改用 v2（依「MS-ASL 資料擴充」的登記，要先做 v2 webcam 驗證），lattice 的 dev 結果不一定適用，要另外登記重做
 ## lattice dev 執行紀錄（2026-12-18，cguhpc2 自架 session；分支 `claude/lattice-llm-candidates`）
 
 ### 前置
@@ -2264,6 +2269,9 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
   - 255 個位置中正確詞排名：第 1 名 195（76.5%）、第 2 名 29（11.4%）、第 3 名 5（2.0%）、不在前三名 26（10.2%）
 - GPU 0（RTX 4000 Ada 20 GB）空著（GPU 1 有別的服務）；`CUDA_VISIBLE_DEVICES=0 nohup ~/local/bin/ollama serve`，**Ollama 0.34.4**，只聽 127.0.0.1
 - 14:12～14:16 pull qwen3.5:9b（6.6 GB）、gpt-oss:20b（13 GB）；qwen3.5:4b、qwen3.8:27b 原本就有
+
+- 照實註明：上一節「使用者決定：v1、前三名」的 commit（`7d39ba7`）是 14:15:16，dev lattice 是 14:12:06 建的，所以那節標題的「在建任何真實 lattice 之前」以 commit 時間看不成立；
+  但建 lattice 用的就是 v1、前三名（與登記相同），內容沒有差別
 
 ### 對照組的定義（看任何模型結果之前補寫）
 - 登記的對照組 =「每個位置取第一名 → `make_sentence_v2`（demo 現在的設定）」。詞@1 跟模型無關；意思@1 取決於造句的模型，登記沒寫是哪一個
