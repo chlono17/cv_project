@@ -10,6 +10,8 @@
 一個都不合 → 把問題回給模型重試一次；還是沒有 → 回傳空清單，demo 退回逐詞確認。
 """
 import json
+import threading
+import time
 
 from .sentence import check, is_copy
 
@@ -168,6 +170,68 @@ def make_candidates(positions, backend, calls=None):
         msgs += [dict(role="assistant", content=raw),
                  dict(role="user", content=f"Invalid: {msg}. Follow the rules. JSON only.")]
     return [], log
+
+
+class Prefetcher:
+    """demo 的背景造句（STATUS.md「補登記：lattice 提早送出與等待時畫面不凍結」）。
+    request(positions)：在背景送這個 lattice；同時最多一個請求在跑，跑的時候又要新的 → 記下最新的那個，跑完再送。
+    result(positions)：這個 lattice 的結果回來了 → (候選清單, 說明)；還沒 → None。結果以 lattice 內容為鍵，lattice 變了舊結果就不用。
+    backends 依序試：連不到（OSError）換下一個；有回應但沒有合格候選 → 不換，回傳空的候選（呼叫端退回逐詞確認）。"""
+
+    def __init__(self, backends, make=None, keep=8):
+        self.backends, self.make, self.keep = list(backends), make or make_candidates, keep
+        self.lock = threading.Lock()
+        self.busy, self.want, self.done = None, None, {}
+        self.started = {}  # 鍵 → 開始送的時間（monotonic），給 log 算「是不是提早送出時已經算好」
+
+    @staticmethod
+    def key(positions):
+        return json.dumps(positions, sort_keys=True, ensure_ascii=False)
+
+    def request(self, positions):
+        """回傳 True = 這次真的開始送（不是已經有結果、也不是正在送同一個）。"""
+        k = self.key(positions)
+        with self.lock:
+            if k in self.done or k == self.busy:
+                return False
+            if self.busy is not None:
+                self.want = (k, positions)
+                return False
+            self.busy, self.started[k] = k, time.monotonic()
+        threading.Thread(target=self._work, args=(k, positions), daemon=True).start()
+        return True
+
+    def _call(self, positions):
+        reason = "llm unavailable"
+        for b in self.backends:
+            try:
+                cands, _ = self.make(positions, b)
+            except OSError as e:
+                reason = f"{b} unreachable: {e!r}"
+                continue
+            return cands, (str(b) if cands else f"{b} no valid candidates")
+        return [], reason
+
+    def _work(self, k, positions):
+        try:
+            res = self._call(positions)
+        except Exception as e:  # 背景執行緒不能默默死掉，否則畫面會一直等
+            res = [], f"error: {e!r}"
+        with self.lock:
+            self.done[k] = res
+            while len(self.done) > self.keep:
+                self.done.pop(next(iter(self.done)))
+            self.busy, nxt, self.want = None, self.want, None
+        if nxt is not None:
+            self.request(nxt[1])
+
+    def result(self, positions):
+        with self.lock:
+            return self.done.get(self.key(positions))
+
+    def idle(self):
+        with self.lock:
+            return self.busy is None and self.want is None
 
 
 # ---------- 評分（登記的指標） ----------

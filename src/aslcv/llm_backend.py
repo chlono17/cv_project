@@ -114,6 +114,17 @@ class Backend:
         m = next((m for m in ms if m.get("name", "").split(":latest")[0] == self.model.split(":latest")[0]), None)
         return None if not m else dict(size_gb=round(m["size"] / 2**30, 2), gpu_ratio=round(m.get("size_vram", 0) / max(m["size"], 1), 3))
 
+    def warm(self, keep="30m"):
+        """Ollama：先把模型載進記憶體並保留 keep 這麼久（demo 開始時在背景呼叫，第一次造句才不會多等載入）。
+        回傳 True = 有送出。其他後端（雲端）不做事。用完要 unload()。"""
+        if self.kind != "ollama":
+            return False
+        try:
+            self._post(f"{self.url}/api/generate", {"Content-Type": "application/json"}, dict(model=self.model, keep_alive=keep))
+            return True
+        except OSError:
+            return False
+
     def unload(self):
         """Ollama：卸載模型（keep_alive 0），用完 GPU 要還（共用伺服器的規則）。其他後端不做事。"""
         if self.kind == "ollama":

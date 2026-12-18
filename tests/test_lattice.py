@@ -238,6 +238,71 @@ def test_prompt_examples_do_not_overlap_sets():
     assert all(w in L.SYSTEM_LATTICE for w in example)
 
 
+def _wait(pf, pos, limit=2.0):
+    import time
+    t = time.monotonic()
+    while pf.result(pos) is None:
+        assert time.monotonic() - t < limit, f"背景造句沒有在時間內回來 busy={pf.busy is not None} done={list(pf.done.values())}"
+        time.sleep(0.005)
+    return pf.result(pos)
+
+
+def test_prefetcher_one_at_a_time_and_latest_wins():
+    """同時最多一個請求；跑的時候又要了 B、C → 跑完 A 只接著送最新的 C，B 不送。結果以 lattice 內容為鍵。"""
+    import threading
+    gate, calls = threading.Event(), []
+
+    def make(pos, backend):
+        calls.append(pos[0][0]["gloss"])
+        if len(calls) == 1:
+            gate.wait(2)
+        return [dict(glosses=[pos[0][0]["gloss"]], en="x.", zh_tw="x。")], []
+
+    A, B, C_ = [P(("WANT", 0.5))], [P(("WHAT", 0.5))], [P(("PIZZA", 0.5))]
+    pf = L.Prefetcher([object()], make=make)
+    assert pf.request(A) is True and pf.request(A) is False  # 同一個正在送 → 不重複
+    assert pf.request(B) is False and pf.request(C_) is False and pf.result(A) is None
+    gate.set()
+    _wait(pf, A); _wait(pf, C_)
+    assert calls == ["WANT", "PIZZA"] and pf.result(B) is None
+    assert pf.request(A) is False and calls == ["WANT", "PIZZA"]  # 已經有結果 → 不再送
+    assert pf.idle()
+
+
+def test_prefetcher_backend_fallback_and_errors():
+    """第一個後端連不到 → 換下一個；有回應但沒有合格候選 → 不換、回傳空的；程式錯誤 → 回傳空的，不會卡住。"""
+    ok = [C(["WANT", "PIZZA"], "I want pizza.", "我想要披薩。")]
+    pf = L.Prefetcher([FakeBackend(OSError("down")), FakeBackend(dict(candidates=ok))])
+    assert pf.request(WANT_PIZZA)
+    cands, label = _wait(pf, WANT_PIZZA)
+    assert cands and cands[0]["en"] == "I want pizza." and "FakeBackend" in label
+    bad = C(["WANT"], "I want.")  # 少了一個位置 → 不合格；重試也一樣
+    second = FakeBackend(dict(candidates=ok))
+    pf = L.Prefetcher([FakeBackend(dict(candidates=[bad]), dict(candidates=[bad])), second])
+    assert pf.request(WANT_PIZZA)
+    cands, label = _wait(pf, WANT_PIZZA)
+    assert cands == [] and "no valid candidates" in label and second.outputs == [dict(candidates=ok)]  # 沒有換到第二個後端
+    pf = L.Prefetcher([object()], make=lambda pos, b: 1 / 0)
+    assert pf.request(WANT_PIZZA)
+    cands, label = _wait(pf, WANT_PIZZA)
+    assert cands == [] and label.startswith("error") and pf.idle()
+
+
+def test_backend_warm_and_unload():
+    """Ollama：warm 送 keep_alive（載入並保留），unload 送 keep_alive 0；雲端後端兩個都不送。"""
+    sent = []
+    b = Backend("ollama", model="qwen3.5:4b")
+    b._post = lambda url, head, body: sent.append((url, body)) or {}
+    assert b.warm() is True
+    b.unload()
+    assert sent == [("http://127.0.0.1:11434/api/generate", dict(model="qwen3.5:4b", keep_alive="30m")),
+                    ("http://127.0.0.1:11434/api/generate", dict(model="qwen3.5:4b", keep_alive=0))]
+    o = Backend("openai", "https://api.groq.com/openai/v1", "m")
+    o._post = lambda *a: (_ for _ in ()).throw(AssertionError("雲端不該送"))
+    assert o.warm() is False
+    o.unload()
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for t in tests:

@@ -37,11 +37,14 @@ LLM 只造句（src/aslcv/sentence.py，README §7.1 規則）；Ollama 連不�
       合掌或 s 送出 → LLM 給最多 3 句（st.candidates，與 UI 線的約定）→ 1/2/3 根手指或 1/2/3 鍵（Enter = 第 1 句）選；
       交叉 ✖、搖手、r = 都不對 → 剩下的位置逐詞確認；LLM 連不到或沒有合格的句子也逐詞確認。
       後端：--llm-backend ollama|openai、--llm-url、--llm-model（src/aslcv/llm_backend.py；API key 只從環境變數讀）。
+      LLM 在背景呼叫（等待時畫面照常更新、顯示「造句中」）；每排進一個詞就先在背景送出目前的 lattice（提早送出，--no-prefetch 關），
+      合掌或 s 時結果多半已經回來。見 STATUS.md「補登記：lattice 提早送出與等待時畫面不凍結」。
       不加 --lattice 時，畫面、按鍵、手勢、--log 事件都跟原本一樣。
 """
 import argparse
 import csv
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -135,6 +138,7 @@ class DemoState:
         self.sel = None  # 手勢反白的候選（只用於顯示；確認時才算數）
         # --lattice 才會用到（src/aslcv/lattice.py）：還沒確認的位置、句子候選（UI 線約定的 st.candidates）、退回逐詞確認的佇列
         self.lattice, self.candidates, self.cand_raw, self.cand_pos, self.queue = [], None, None, None, []
+        self.waiting, self.wait_t0, self.wait_mode, self.wait_ready, self.job = None, None, None, False, None  # --lattice 背景造句
 
     def set_pending(self, names, probs):
         self.pending = dict(names=list(names[:3]), probs=[float(p) for p in probs[:3]])
@@ -215,26 +219,16 @@ def send(st, llm_model, prompt="improved", speaker=None, host="http://localhost:
         speaker.speak(st.sentence, st.zh)
 
 
-def send_lattice(st, backends):
-    """--lattice：已確認的詞 + 還沒確認的位置送 LLM（lattice.py）。有合格候選 → 選句子狀態；
-    連不到換下一個後端（--lattice-fallback）；都連不到或沒有合格候選 → 退回逐詞確認。回傳 (事件, 內容)。"""
-    pos = LAT.positions_of(st)
-    reason = "llm unavailable"
-    for b in backends:
-        try:
-            cands, _ = LAT.make_candidates(pos, b)
-        except OSError as e:
-            print(f"[lattice] {b} 連不到：{e!r}")
-            continue
-        if cands:
-            LAT.offer(st, cands)
-            for i, c in enumerate(st.candidates):
-                print(f"{i + 1}. {c['en']}  {c['zh']}")
-            return "lattice_send", f"{b} | " + " | ".join(f"{i + 1} {c['en']}" for i, c in enumerate(st.candidates))
-        reason = f"{b} no valid candidates"
-        break  # 有回應但沒有合格候選：不換後端，直接逐詞確認
+def apply_lattice(st, res):
+    """--lattice：背景造句的結果 (候選, 說明) 回來了 → 有合格候選進選句子狀態，否則退回逐詞確認。回傳 (事件, 說明)。"""
+    cands, label = res
+    if cands:
+        LAT.offer(st, cands)
+        for i, c in enumerate(st.candidates):
+            print(f"{i + 1}. {c['en']}  {c['zh']}")
+        return "lattice_send", f"{label} | " + " | ".join(f"{i + 1} {c['en']}" for i, c in enumerate(st.candidates))
     LAT.reject(st)
-    return "lattice_reject", reason
+    return "lattice_reject", label
 
 
 def word_sentence_host(a, backend):
@@ -265,6 +259,14 @@ def draw_lattice(view, st, gestures, steps):
         hint = ("fingers 1/2/3 = choose" if steps == 1 else "fingers 1/2/3 = pick, thumbs-up = choose") if gestures else "keys 1/2/3 (Enter = 1)"
         cv2.putText(view, hint + ", crossed fingers / r = none correct (confirm word by word)",
                     (24, 70 + 62 * len(st.candidates) + 22), (0, 255, 255), face, 18, 400)
+    return view
+
+
+def draw_wait(view, st):
+    """--lattice：背景造句時的提示（畫面照常更新）。"""
+    if st.waiting is None and st.job is None:
+        return view
+    cv2.putText(view, f"making sentences...  {time.monotonic() - st.wait_t0:.1f}s", (20, 112), (0, 255, 255), cv2.FontFace("sans"), 24, 600)
     return view
 
 
@@ -326,6 +328,7 @@ def main():
     ap.add_argument("--zh-voice", default="Meijia", help="--speak 的繁中聲音（台灣中文：Meijia）")
     ap.add_argument("--lattice", action="store_true",
                     help="LLM 從前三名直接造句：詞不逐一確認，送出後選句子（1/2/3），交叉 = 都不對 → 逐詞確認（建議配 --auto-segment）")
+    ap.add_argument("--no-prefetch", action="store_true", help="--lattice：不要每排進一個詞就先在背景送出（只在合掌／s 時送）")
     ap.add_argument("--lattice-fallback", help="--lattice：主後端連不到時改用的筆電本機 Ollama 模型（例如 qwen3.5:4b）")
     add_llm_args(ap, model=False)
     a = ap.parse_args()
@@ -336,20 +339,53 @@ def main():
     backend = llm_from_args(a) if a.lattice else None
     backends = [backend] + ([Backend("ollama", None, a.lattice_fallback)] if a.lattice and a.lattice_fallback else [])
     wmodel, whost = word_sentence_host(a, backend) if a.lattice else (a.llm_model, "http://localhost:11434")
+    pf = LAT.Prefetcher(backends) if a.lattice else None
+    if a.lattice:  # 開始時在背景把本機／實驗室的 Ollama 模型載好（雲端不用）；離開時卸載
+        threading.Thread(target=lambda: [b.warm() for b in backends], daemon=True).start()
 
     def to_lattice():
         """--lattice：剛辨識完的前三名直接排進 lattice，不等確認。"""
         if a.lattice and st.pending is not None and not st.queue:
             st.lattice.append(LAT.from_pending(st.pending)); st.pending = None
             log("lattice_add", "idle", " ".join(p[0]["gloss"] for p in st.lattice), st)
+            if not a.no_prefetch and st.waiting is None and pf.request(LAT.positions_of(st)):
+                log("lattice_prefetch", "idle", len(st.lattice), st)
 
     def do_send(mode):
+        """--lattice 的送出：LLM 在背景呼叫，這裡只登記「開始等」；結果由 poll() 每幀檢查。"""
+        if st.waiting is not None or st.job is not None:
+            return  # 已經在等，不重複送出
+        st.wait_t0, st.wait_mode = time.monotonic(), mode
         if st.lattice:
-            ev, detail = send_lattice(st, backends); log(ev, mode, detail, st)
-            if ev == "lattice_reject":
-                log("pending", "await", top3(st), st)
-        elif st.words:
-            send(st, wmodel, a.prompt, speaker, host=whost); log("send", mode, st.sentence, st)
+            pos = LAT.positions_of(st)
+            st.waiting, st.wait_ready = pos, pf.result(pos) is not None
+            pf.request(pos)
+        elif st.words:  # 退回逐詞確認後的造句，也在背景（畫面不凍結）
+            st.job = threading.Thread(target=send, args=(st, wmodel, a.prompt, speaker), kwargs=dict(host=whost), daemon=True)
+            st.job.start()
+
+    def poll():
+        """每幀檢查背景造句：lattice 變了就改等新的；結果回來就顯示候選（或退回逐詞確認）。"""
+        if st.waiting is not None:
+            if not st.lattice:  # 等待時把詞都刪光了
+                st.waiting = None; log("lattice_cancel", st.wait_mode, "lattice empty", st)
+                return
+            pos = LAT.positions_of(st)
+            if pos != st.waiting:  # 等待時又比了詞或刪了詞：改等新的 lattice
+                st.waiting, st.wait_ready = pos, False
+                pf.request(pos)
+            res = pf.result(pos)
+            if res is not None:
+                wait = time.monotonic() - st.wait_t0
+                head = max(0.0, st.wait_t0 - pf.started.get(pf.key(pos), st.wait_t0))
+                st.waiting = None
+                ev, detail = apply_lattice(st, res)
+                log(ev, st.wait_mode, f"wait={wait:.2f}s ready={int(st.wait_ready)} head={head:.2f}s | {detail}", st)
+                if ev == "lattice_reject":
+                    log("pending", "await", top3(st), st)
+        if st.job is not None and not st.job.is_alive():
+            st.job = None
+            log("send", st.wait_mode, f"wait={time.monotonic() - st.wait_t0:.2f}s | {st.sentence}", st)
 
     def do_choose(k, how):
         c = LAT.choose(st, k)
@@ -372,6 +408,8 @@ def main():
                                **(dict(lattice=LAT.PROMPT_VERSION, llm_backend=repr(backend), fallback=a.lattice_fallback) if a.lattice else {})))
     mode = "idle"
     while True:
+        if a.lattice:
+            poll()
         if cam:
             got = cam.read()
             if got is None:
@@ -383,7 +421,7 @@ def main():
             now = time.monotonic()
             size = (frame.shape[1], frame.shape[0])
             if auto:
-                idle = st.pending is None and seg is None and not st.candidates  # 選句子時不開始錄
+                idle = st.pending is None and seg is None and not st.candidates and st.job is None  # 選句子、最後造句時不開始錄
                 if idle and not was_idle:
                     auto.reset()  # 剛確認／重比完：手要先放下才會開始下一個詞
                 was_idle = idle
@@ -449,6 +487,7 @@ def main():
         view = render(view, st, seg is not None or bool(auto and auto.recording()), a.llm_model, gestures=bool(ctl), clf=clf, steps=a.steps)
         if a.lattice:
             view = draw_lattice(view, st, bool(ctl), a.steps)
+            view = draw_wait(view, st)
         cv2.imshow(WIN, view)
         key = cv2.waitKey(1) & 0xFF
         if st.candidates and key in (13, 10, ord("1"), ord("2"), ord("3"), ord("r")):  # --lattice 選句子
@@ -457,7 +496,7 @@ def main():
             else:
                 do_choose(0 if key in (13, 10) else key - ord("1"), "key")
             key = 255
-        if key == ord(" ") and st.pending is None and not st.candidates:
+        if key == ord(" ") and st.pending is None and not st.candidates and st.job is None:
             if replay:  # 重播：直接載入下一段
                 if replay:
                     kp = dict(np.load(replay.pop(0))); st.set_pending(*predict(model, kp))
@@ -502,6 +541,9 @@ def main():
         if a.lattice and LAT.next_pending(st):  # 退回逐詞確認：上一個確認完，拿下一個位置
             log("pending", "await", top3(st), st)
     log.close()
+    if a.lattice:
+        for b in backends:
+            b.unload()
     if speaker is not None:
         speaker.stop()
     if cam:
