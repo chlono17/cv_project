@@ -29,7 +29,9 @@ def oof_probs(npz_path, seed=0):
     for f in folds:
         P[d[f"te_f{f}"]] = d[f"p_s{seed}_f{f}"]
     assert not np.isnan(P).any(), f"{npz_path}：有影片沒有 out-of-fold 機率"
-    return P, y, glosses, [str(v) for v in d["video_id"]]
+    # save_probs.py 把 video_id 存成 object 陣列（字串），只有這一欄用 allow_pickle 讀（伺服器自己產生的檔案）
+    vid = np.load(npz_path, allow_pickle=True)["video_id"]
+    return P, y, glosses, [str(v) for v in vid]
 
 
 def top3(p, glosses):
