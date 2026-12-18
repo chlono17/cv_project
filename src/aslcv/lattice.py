@@ -29,8 +29,8 @@ SYSTEM_LATTICE = (
     "2. Build the candidates like this. Candidate 1: the first guess at every position, unless the message makes no sense (for example \"I read red.\"); then use the second guess at the position that fixes it. Candidates 2 and 3: change one or two positions where the first guess is uncertain (low probability, or close to the second guess) to their second or third guess. Every candidate must be a sensible message.\n"
     "3. Keep every chosen gloss as a word in the English sentence (inflection allowed: tense, plural, -ing, third person -s). "
     "Do not add any other content word. You may add only pronouns, possessives, articles, prepositions, "
-    "auxiliary verbs (do, be, have, will, can...) and the dummy subjects it / there.\n"
-    "4. If the chosen glosses contain no question word (WHAT, WHO, WHERE, WHEN, WHY, HOW, WHICH), write a statement, never a question.\n"
+    "auxiliary verbs (do, be, have, will, can...) and the dummy subjects it / there. Check each candidate: every gloss in \"glosses\" appears in \"en\", and \"en\" contains no other gloss from the lists.\n"
+    "4. If the chosen glosses contain no question word (WHAT, WHO, WHERE, WHEN, WHY, HOW, WHICH), write a statement, never a question (yes/no questions such as \"Do you ...?\" or \"Does she ...?\" are not allowed either).\n"
     "5. If a statement has no subject, use \"I\". If a question has no subject, use \"you\".\n"
     "6. Never just copy the glosses with punctuation: write a complete sentence a native speaker would write.\n"
     "7. zh_tw: translate the English sentence into natural Traditional Chinese (Taiwan). Traditional characters only.\n"
@@ -55,7 +55,7 @@ SCHEMA = {"type": "object", "required": ["candidates"], "properties": {"candidat
     "type": "array", "maxItems": 3, "items": {
         "type": "object", "required": ["glosses", "en", "zh_tw"], "properties": {
             "glosses": {"type": "array", "items": {"type": "string"}}, "en": {"type": "string"}, "zh_tw": {"type": "string"}}}}}}
-PROMPT_VERSION = "lattice-v2"
+PROMPT_VERSION = "lattice-v3"
 
 
 # ---------- 輸入 ----------
