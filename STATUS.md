@@ -2251,3 +2251,22 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
 - 已知限制：第一個詞排進去時也會提早送出（1 個詞的 lattice），這個結果多半用不到；用電池這種慢的情況下會擋住後面 2 個詞的請求。
   插電時一次呼叫（約 1.3 秒）比比一個詞（約 2 秒）快，預期不會擋到；要不要改成 2 個詞以上才送，等插電實測後再決定
 - 這些都是功能測試，不是登記的延遲量測；登記的延遲上限與選模型規則不變
+
+## lattice dev 執行紀錄（2026-12-18，cguhpc2 自架 session；分支 `claude/lattice-llm-candidates`）
+
+### 前置
+- 14:11 `tests/test_lattice.py` 16 組通過；`docs/llm_eval_set.csv` sha256 `ca7ce059…` 不變，`sentence.py` 自 `82ec50d` 起沒改
+- **程式修正（建 lattice 之前）**：`lattice_build.py` 第一次執行失敗——`save_probs.py` 把 `video_id` 存成 object 陣列，`allow_pickle=False` 讀不到。
+  改成只有 `video_id` 這一欄用 `allow_pickle=True` 讀（伺服器自己產生的檔案），commit `9eacc74`（14:12:00）；Windows 寫程式時沒有真資料，所以沒測到
+- 14:12:06 `python scripts/lattice_build.py --set dev` → `outputs/lattice/dev_lattices.jsonl`，100 個（20 序列 × 5，seed 0）
+  - **覆蓋率 75/100**（Wilson 95% 66～82%）：正確詞序列每個位置都在前三名，= LLM 能答對的上限
+  - 每個位置都是第 1 名正確（= 對照組詞@1 的上限）：53/100（43～62%）
+  - 255 個位置中正確詞排名：第 1 名 195（76.5%）、第 2 名 29（11.4%）、第 3 名 5（2.0%）、不在前三名 26（10.2%）
+- GPU 0（RTX 4000 Ada 20 GB）空著（GPU 1 有別的服務）；`CUDA_VISIBLE_DEVICES=0 nohup ~/local/bin/ollama serve`，**Ollama 0.34.4**，只聽 127.0.0.1
+- 14:12～14:16 pull qwen3.5:9b（6.6 GB）、gpt-oss:20b（13 GB）；qwen3.5:4b、qwen3.8:27b 原本就有
+
+### 對照組的定義（看任何模型結果之前補寫）
+- 登記的對照組 =「每個位置取第一名 → `make_sentence_v2`（demo 現在的設定）」。詞@1 跟模型無關；意思@1 取決於造句的模型，登記沒寫是哪一個
+- 定為：**決策規則 2 用 qwen3.5:4b 的對照組**（demo 現在預設的模型，S2），也就是 prompt 定版那一輪 `--baseline` 的結果；
+  其他模型也加 `--baseline`，它們自己的對照組只列出、不用於規則
+- 各模型的輸出：`outputs/lattice/runs_dev_lattices_<tag>.jsonl`；qwen3.5:4b 的 tag 是 prompt 版本（v1～v4），其他模型是 `<模型>_<定版>`
