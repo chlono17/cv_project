@@ -1,0 +1,122 @@
+id,sequence,who,rank,en,zh_tw,expected_en,meaning,reason
+1_0,WANT PIZZA,lattice,1,I want pizza.,我想吃比薩。,I want pizza.|I want a pizza.|I want some pizza.,1,與期望答案相同
+1_0,WANT PIZZA,top1,1,I want pizza.,我想吃比薩。,I want pizza.|I want a pizza.|I want some pizza.,1,與期望答案相同
+1_3,WANT PIZZA,lattice,1,I want pizza.,我想吃比薩。,I want pizza.|I want a pizza.|I want some pizza.,1,與期望答案相同
+1_4,WANT PIZZA,lattice,3,I want a pizza.,我想要一個披薩。,I want pizza.|I want a pizza.|I want some pizza.,1,與期望答案相同
+2_0,WHAT WANT,lattice,1,What do you want?,你想要什麼？,What do you want?,1,與期望答案相同
+2_0,WHAT WANT,top1,1,What do you want?,你想要什麼？,What do you want?,1,與期望答案相同
+2_1,WHAT WANT,lattice,1,What do I want?,我想要什麼？,What do you want?,0,主詞換人：期望是問你想要什麼，寫成我想要什麼
+2_1,WHAT WANT,top1,1,What do you want?,你想要什麼？,What do you want?,1,與期望答案相同
+2_2,WHAT WANT,lattice,1,What do you want?,你想要什麼？,What do you want?,1,與期望答案相同
+2_2,WHAT WANT,top1,1,What do you want?,你想要什麼？,What do you want?,1,與期望答案相同
+2_3,WHAT WANT,lattice,1,What do I want?,我想要什麼？,What do you want?,0,主詞換人：期望是問你想要什麼，寫成我想要什麼
+2_4,WHAT WANT,lattice,1,What do you want?,你想要什麼？,What do you want?,1,與期望答案相同
+2_4,WHAT WANT,top1,1,What do you want?,你想要什麼？,What do you want?,1,與期望答案相同
+3_0,WANT COMPUTER,lattice,1,I want a computer.,我想要一台電腦。,I want a computer.,1,與期望答案相同
+3_2,WANT COMPUTER,lattice,1,I want a computer.,我想要一台電腦。,I want a computer.,1,與期望答案相同
+3_2,WANT COMPUTER,top1,1,I want a computer.,我想要一台電腦。,I want a computer.,1,與期望答案相同
+3_3,WANT COMPUTER,lattice,1,I want a computer.,我想要一台電腦。,I want a computer.,1,與期望答案相同
+3_3,WANT COMPUTER,top1,1,I want a computer.,我想要一台電腦。,I want a computer.,1,與期望答案相同
+3_4,WANT COMPUTER,lattice,1,I want a computer.,我想要一台電腦。,I want a computer.,1,與期望答案相同
+3_4,WANT COMPUTER,top1,1,I want a computer.,我想要一台電腦。,I want a computer.,1,與期望答案相同
+4_2,MOTHER LIKE PIZZA,lattice,1,My mother likes pizza.,我的母親喜歡披薩。,My mother likes pizza.|Mother likes pizza.,1,與期望答案相同
+5_0,WHO GO SCHOOL,lattice,2,Who goes to school?,誰去上學？,Who goes to school?|Who is going to school?,1,與期望答案相同
+5_1,WHO GO SCHOOL,lattice,1,Who goes to school?,誰去上學？,Who goes to school?|Who is going to school?,1,與期望答案相同
+5_1,WHO GO SCHOOL,top1,1,Who goes to school?,誰去學校？,Who goes to school?|Who is going to school?,1,與期望答案相同
+5_2,WHO GO SCHOOL,lattice,1,Who goes to school?,誰去學校？,Who goes to school?|Who is going to school?,1,與期望答案相同
+5_2,WHO GO SCHOOL,top1,1,Who goes to school?,誰去學校？,Who goes to school?|Who is going to school?,1,與期望答案相同
+5_4,WHO GO SCHOOL,lattice,1,Who goes to school?,誰去學校？,Who goes to school?|Who is going to school?,1,與期望答案相同
+5_4,WHO GO SCHOOL,top1,1,Who goes to school?,誰去學校？,Who goes to school?|Who is going to school?,1,與期望答案相同
+6_0,WANT APPLE,lattice,1,I want an apple.,我想要一個蘋果。,I want an apple.,1,與期望答案相同
+6_0,WANT APPLE,top1,1,I want an apple.,我想要一顆蘋果。,I want an apple.,1,與期望答案相同
+6_1,WANT APPLE,lattice,1,I want an apple.,我想要一顆蘋果。,I want an apple.,1,與期望答案相同
+6_1,WANT APPLE,top1,1,I want an apple.,我想要一顆蘋果。,I want an apple.,1,與期望答案相同
+6_3,WANT APPLE,lattice,1,I want an apple.,我想要一顆蘋果。,I want an apple.,1,與期望答案相同
+6_3,WANT APPLE,top1,1,I want an apple.,我想要一顆蘋果。,I want an apple.,1,與期望答案相同
+6_4,WANT APPLE,lattice,1,I want an apple.,我想要一個蘋果。,I want an apple.,1,與期望答案相同
+6_4,WANT APPLE,top1,1,I want an apple.,我想要一顆蘋果。,I want an apple.,1,與期望答案相同
+7_0,LIKE SCHOOL,lattice,1,I like school.,我喜歡學校。,I like school.,1,與期望答案相同
+7_0,LIKE SCHOOL,top1,1,I like school.,我喜歡學校。,I like school.,1,與期望答案相同
+7_1,LIKE SCHOOL,lattice,1,I like school.,我喜歡學校。,I like school.,1,與期望答案相同
+7_1,LIKE SCHOOL,top1,1,I like school.,我喜歡學校。,I like school.,1,與期望答案相同
+7_2,LIKE SCHOOL,lattice,1,I like school.,我喜歡學校。,I like school.,1,與期望答案相同
+7_3,LIKE SCHOOL,lattice,1,I like school.,我喜歡學校。,I like school.,1,與期望答案相同
+7_4,LIKE SCHOOL,lattice,1,I like school.,我喜歡上學。,I like school.,1,與期望答案相同
+7_4,LIKE SCHOOL,top1,1,I like school.,我喜歡學校。,I like school.,1,與期望答案相同
+8_0,WHAT NEED,lattice,1,What do you need?,你需要什麼？,What do you need?,1,與期望答案相同
+8_0,WHAT NEED,top1,1,What do you need?,你需要什麼？,What do you need?,1,與期望答案相同
+8_1,WHAT NEED,lattice,1,What do you need?,你需要什麼？,What do you need?,1,與期望答案相同
+8_1,WHAT NEED,top1,1,What do you need?,你需要什麼？,What do you need?,1,與期望答案相同
+8_3,WHAT NEED,lattice,1,What do you need?,你需要什麼？,What do you need?,1,與期望答案相同
+8_3,WHAT NEED,top1,1,What do you need?,你需要什麼？,What do you need?,1,與期望答案相同
+8_4,WHAT NEED,top1,1,What do you need?,你需要什麼？,What do you need?,1,與期望答案相同
+9_0,WHO WANT PIZZA,lattice,1,Who wants pizza?,誰想吃披薩？,Who wants pizza?,1,與期望答案相同
+9_3,WHO WANT PIZZA,lattice,2,Who wants pizza?,誰想吃披薩？,Who wants pizza?,1,與期望答案相同
+10_0,WHAT DOG EAT,lattice,1,What does the dog eat?,狗狗吃什麼？,What does the dog eat?|What is the dog eating?,1,與期望答案相同
+10_0,WHAT DOG EAT,top1,1,What does the dog eat?,那隻狗吃什麼？,What does the dog eat?|What is the dog eating?,1,與期望答案相同
+10_1,WHAT DOG EAT,lattice,1,What dog eats?,哪隻狗吃什麼？,What does the dog eat?|What is the dog eating?,0,變成問「哪隻狗吃」，意思跑掉
+10_1,WHAT DOG EAT,top1,1,What does the dog eat?,那隻狗吃什麼？,What does the dog eat?|What is the dog eating?,1,與期望答案相同
+10_2,WHAT DOG EAT,lattice,1,What dog eats?,什麼狗吃？,What does the dog eat?|What is the dog eating?,0,變成問「哪隻狗吃」，意思跑掉
+10_2,WHAT DOG EAT,top1,1,What does the dog eat?,那隻狗吃什麼？,What does the dog eat?|What is the dog eating?,1,與期望答案相同
+10_3,WHAT DOG EAT,lattice,1,What does the dog eat?,狗狗吃什麼？,What does the dog eat?|What is the dog eating?,1,與期望答案相同
+10_3,WHAT DOG EAT,top1,1,What does the dog eat?,那隻狗吃什麼？,What does the dog eat?|What is the dog eating?,1,與期望答案相同
+11_0,MOTHER WORK,lattice,1,My mother works.,我的母親工作。,My mother works.|Mother works.|My mother is working.|Mother is working.,1,與期望答案相同
+11_0,MOTHER WORK,top1,1,I work for my mother.,我為我的母親工作。,My mother works.|Mother works.|My mother is working.|Mother is working.,0,主詞換人：期望是媽媽在工作，寫成我為媽媽工作
+11_1,MOTHER WORK,lattice,1,My mother works.,我的母親工作。,My mother works.|Mother works.|My mother is working.|Mother is working.,1,與期望答案相同
+11_1,MOTHER WORK,top1,1,I work for my mother.,我為我的母親工作。,My mother works.|Mother works.|My mother is working.|Mother is working.,0,主詞換人：期望是媽媽在工作，寫成我為媽媽工作
+11_3,MOTHER WORK,lattice,1,My mother works.,我的母親工作。,My mother works.|Mother works.|My mother is working.|Mother is working.,1,與期望答案相同
+11_3,MOTHER WORK,top1,1,I work for my mother.,我為我的母親工作。,My mother works.|Mother works.|My mother is working.|Mother is working.,0,主詞換人：期望是媽媽在工作，寫成我為媽媽工作
+11_4,MOTHER WORK,lattice,1,My mother works.,我的母親工作。,My mother works.|Mother works.|My mother is working.|Mother is working.,1,與期望答案相同
+11_4,MOTHER WORK,top1,1,I work with my mother.,我和媽媽一起工作。,My mother works.|Mother works.|My mother is working.|Mother is working.,0,主詞換人：期望是媽媽在工作，寫成我和媽媽一起工作
+12_1,MAN WANT DRINK,lattice,1,Man wants to drink.,男人想喝。,The man wants a drink.|The man wants to drink.,1,少了冠詞，意思相同
+12_1,MAN WANT DRINK,top1,1,The man wants a drink.,那個男人想喝一杯飲料。,The man wants a drink.|The man wants to drink.,1,與期望答案相同
+12_3,MAN WANT DRINK,lattice,1,The man wants to drink.,那個男人想喝。,The man wants a drink.|The man wants to drink.,1,與期望答案相同
+12_3,MAN WANT DRINK,top1,1,The man wants a drink.,那個男人想喝一杯飲料。,The man wants a drink.|The man wants to drink.,1,與期望答案相同
+13_0,FAMILY EAT PIZZA,lattice,1,My family eats pizza.,我的家人吃披薩。,My family eats pizza.|My family is eating pizza.|The family is eating pizza.,1,與期望答案相同
+13_1,FAMILY EAT PIZZA,lattice,1,Family eats pizza.,家庭吃披薩。,My family eats pizza.|My family is eating pizza.|The family is eating pizza.,1,少了冠詞／所有格，意思相同
+13_1,FAMILY EAT PIZZA,top1,1,Family eats pizza.,家庭吃披薩。,My family eats pizza.|My family is eating pizza.|The family is eating pizza.,1,少了冠詞／所有格，意思相同
+13_2,FAMILY EAT PIZZA,lattice,1,My family eats pizza.,我的家人吃披薩。,My family eats pizza.|My family is eating pizza.|The family is eating pizza.,1,與期望答案相同
+13_2,FAMILY EAT PIZZA,top1,1,The family eats pizza.,家庭吃披薩。,My family eats pizza.|My family is eating pizza.|The family is eating pizza.,1,只差 The／My，期望答案也有 The family
+13_3,FAMILY EAT PIZZA,lattice,1,Family eats pizza.,家庭吃披薩。,My family eats pizza.|My family is eating pizza.|The family is eating pizza.,1,少了冠詞／所有格，意思相同
+13_4,FAMILY EAT PIZZA,lattice,1,Family eats pizza.,家庭吃披薩。,My family eats pizza.|My family is eating pizza.|The family is eating pizza.,1,少了冠詞／所有格，意思相同
+13_4,FAMILY EAT PIZZA,top1,1,The family eats pizza.,家庭吃披薩。,My family eats pizza.|My family is eating pizza.|The family is eating pizza.,1,只差 The／My，期望答案也有 The family
+14_0,WALK LATER,lattice,1,I walk later.,我稍後走路。,I will walk later.|I'll walk later.,1,時間由 later 表達，意思相同（同 I work later.）
+14_0,WALK LATER,top1,1,I will walk later.,我稍後會走路。,I will walk later.|I'll walk later.,1,與期望答案相同
+14_1,WALK LATER,lattice,1,I walk later.,我稍後會走路。,I will walk later.|I'll walk later.,1,時間由 later 表達，意思相同（同 I work later.）
+14_3,WALK LATER,lattice,1,I walk later.,我稍後會走路。,I will walk later.|I'll walk later.,1,時間由 later 表達，意思相同（同 I work later.）
+14_3,WALK LATER,top1,1,I will walk later.,我稍後會走路。,I will walk later.|I'll walk later.,1,與期望答案相同
+14_4,WALK LATER,lattice,1,I walk later.,我稍後會走路。,I will walk later.|I'll walk later.,1,時間由 later 表達，意思相同（同 I work later.）
+14_4,WALK LATER,top1,1,I will walk later.,我之後會走路。,I will walk later.|I'll walk later.,1,與期望答案相同
+15_2,NO LIKE APPLE,lattice,1,I don't like apple.,我不喜歡蘋果。,"No, I don't like apples.|No, I do not like apples.|I don't like apples.|I do not like apples.",1,否定保留；apple 少了複數不影響意思
+15_3,NO LIKE APPLE,lattice,1,I like no apple.,我不喜歡蘋果。,"No, I don't like apples.|No, I do not like apples.|I don't like apples.|I do not like apples.",1,否定保留（9/28 判過 I like no apples. 為對）
+16_0,YES GO SCHOOL,lattice,1,"Yes, go to school.",是的，去學校。,"Yes, I go to school.|Yes, I am going to school.|Yes, I'm going to school.",0,沒主詞的陳述句寫成命令句（9/28 原則）
+16_0,YES GO SCHOOL,top1,1,"Yes, I will go to school.",好的，我會去上學。,"Yes, I go to school.|Yes, I am going to school.|Yes, I'm going to school.",1,時態用 will，意思仍是「是，我（要）去學校」
+16_2,YES GO SCHOOL,lattice,1,"Yes, go to school.",是的，去上學。,"Yes, I go to school.|Yes, I am going to school.|Yes, I'm going to school.",0,沒主詞的陳述句寫成命令句（9/28 原則）
+16_2,YES GO SCHOOL,top1,1,"Yes, I will go to school.",好的，我會去上學。,"Yes, I go to school.|Yes, I am going to school.|Yes, I'm going to school.",1,時態用 will，意思仍是「是，我（要）去學校」
+16_3,YES GO SCHOOL,lattice,1,"Yes, go to school.",是的，去學校。,"Yes, I go to school.|Yes, I am going to school.|Yes, I'm going to school.",0,沒主詞的陳述句寫成命令句（9/28 原則）
+16_3,YES GO SCHOOL,top1,1,"Yes, I will go to school.",是的，我將去上學。,"Yes, I go to school.|Yes, I am going to school.|Yes, I'm going to school.",1,時態用 will，意思仍是「是，我（要）去學校」
+17_1,WORK LATER,lattice,1,I will work later.,我稍後會工作。,I will work later.|I'll work later.,1,與期望答案相同
+17_1,WORK LATER,top1,1,I will work later.,我稍後會工作。,I will work later.|I'll work later.,1,與期望答案相同
+17_2,WORK LATER,lattice,1,I will work later.,我將會在稍後工作。,I will work later.|I'll work later.,1,與期望答案相同
+17_2,WORK LATER,top1,1,I will work later.,我稍後會工作。,I will work later.|I'll work later.,1,與期望答案相同
+17_3,WORK LATER,lattice,1,I work later.,我稍後工作。,I will work later.|I'll work later.,1,時間由 later 表達，意思相同（文法較不自然，不影響意思）
+17_3,WORK LATER,top1,1,I will work later.,我稍後會工作。,I will work later.|I'll work later.,1,與期望答案相同
+17_4,WORK LATER,lattice,1,I will work later.,我將會在稍後工作。,I will work later.|I'll work later.,1,與期望答案相同
+17_4,WORK LATER,top1,1,I will work later.,我稍後會工作。,I will work later.|I'll work later.,1,與期望答案相同
+18_1,LATER TELL MAN,lattice,1,I will tell the man later.,我稍後會告訴那個男人。,I will tell the man later.|I'll tell the man later.,1,與期望答案相同
+18_1,LATER TELL MAN,top1,1,I will tell the man later.,我稍後會告訴那個男人。,I will tell the man later.|I'll tell the man later.,1,與期望答案相同
+19_0,DOG WANT WHAT,lattice,2,What does dog want?,狗想要什麼？,What does the dog want?,1,少了冠詞，意思相同
+19_1,DOG WANT WHAT,lattice,3,Dog wants what?,狗想要什麼？,What does the dog want?,1,回聲問句的語序，仍是問狗想要什麼（不自然）
+19_2,DOG WANT WHAT,lattice,1,The dog wants what.,狗想要什麼。,What does the dog want?,0,只照手語語序加冠詞、句號結尾，不是問句（接近照抄詞序列）
+19_2,DOG WANT WHAT,top1,1,What does the dog want?,狗想要什麼？,What does the dog want?,1,與期望答案相同
+19_3,DOG WANT WHAT,lattice,1,The dog wants what.,狗想要什麼。,What does the dog want?,0,只照手語語序加冠詞、句號結尾，不是問句（接近照抄詞序列）
+19_3,DOG WANT WHAT,top1,1,What does the dog want?,狗想要什麼？,What does the dog want?,1,與期望答案相同
+19_4,DOG WANT WHAT,lattice,1,The dog wants what.,那隻狗想要什麼。,What does the dog want?,0,只照手語語序加冠詞、句號結尾，不是問句（接近照抄詞序列）
+19_4,DOG WANT WHAT,top1,1,What does the dog want?,狗想要什麼？,What does the dog want?,1,與期望答案相同
+20_0,BASKETBALL PLAY WHO,lattice,1,Who plays basketball?,誰在打籃球？,Who plays basketball?|Who is playing basketball?,1,與期望答案相同
+20_0,BASKETBALL PLAY WHO,top1,1,Who plays basketball?,誰打籃球？,Who plays basketball?|Who is playing basketball?,1,與期望答案相同
+20_1,BASKETBALL PLAY WHO,lattice,1,Who plays basketball?,誰在打籃球？,Who plays basketball?|Who is playing basketball?,1,與期望答案相同
+20_1,BASKETBALL PLAY WHO,top1,1,Who plays basketball?,誰打籃球？,Who plays basketball?|Who is playing basketball?,1,與期望答案相同
+20_3,BASKETBALL PLAY WHO,lattice,1,Who plays basketball?,誰在打籃球？,Who plays basketball?|Who is playing basketball?,1,與期望答案相同
+20_3,BASKETBALL PLAY WHO,top1,1,Who plays basketball?,誰打籃球？,Who plays basketball?|Who is playing basketball?,1,與期望答案相同
+20_4,BASKETBALL PLAY WHO,lattice,1,Who plays basketball?,誰在打籃球？,Who plays basketball?|Who is playing basketball?,1,與期望答案相同
