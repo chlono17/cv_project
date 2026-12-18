@@ -49,13 +49,20 @@ SYSTEM_LATTICE = (
     '{"candidates": [{"glosses": ["SISTER", "COOK", "WHERE"], "en": "Where does your sister cook?", "zh_tw": "你姊姊在哪裡煮飯？"}, '
     '{"glosses": ["SISTER", "CLEAN", "WHERE"], "en": "Where does your sister clean?", "zh_tw": "你姊姊在哪裡打掃？"}, '
     '{"glosses": ["SISTER", "COOK", "WHEN"], "en": "When does your sister cook?", "zh_tw": "你姊姊什麼時候煮飯？"}]}\n'
+    "Example input (the first guesses together make no sense, so candidate 1 uses a second guess):\n"
+    "1: COOK 0.55 | BOOK 0.20 | LOOK 0.10\n"
+    "2: SHOE 0.48 | SOUP 0.31 | SHE 0.09\n"
+    "Example output:\n"
+    '{"candidates": [{"glosses": ["COOK", "SOUP"], "en": "I cook soup.", "zh_tw": "我煮湯。"}, '
+    '{"glosses": ["COOK", "SHE"], "en": "She cooks.", "zh_tw": "她煮飯。"}, '
+    '{"glosses": ["LOOK", "SHOE"], "en": "I look at the shoe.", "zh_tw": "我看那隻鞋子。"}]}\n'
     'Reply with JSON only: {"candidates": [{"glosses": [...], "en": "...", "zh_tw": "..."}]}'
 )
 SCHEMA = {"type": "object", "required": ["candidates"], "properties": {"candidates": {
     "type": "array", "maxItems": 3, "items": {
         "type": "object", "required": ["glosses", "en", "zh_tw"], "properties": {
             "glosses": {"type": "array", "items": {"type": "string"}}, "en": {"type": "string"}, "zh_tw": {"type": "string"}}}}}}
-PROMPT_VERSION = "lattice-v3"
+PROMPT_VERSION = "lattice-v4"
 
 
 # ---------- 輸入 ----------

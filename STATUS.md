@@ -2304,3 +2304,9 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
   - 規則 3 加「每個候選自己檢查：glosses 裡的每個詞都出現在英文裡，英文沒有清單上其他（沒選）的詞」
   - 規則 4 加「是非問句（Do you ...? / Does she ...?）也不行」
   - 新加的文字沒有詞表裡的詞（除了規則 4 原本就列的疑問詞）
+- **v3（14:46～14:49，`cfabbc4`）**：詞@1 59/100、**詞@3 64/100**、退回 3/100、重試 10；延遲中位數 1.41、p90 1.68、最大 3.15 秒
+  - 覆蓋到卻沒答對 11 個：被檢查擋掉的正確組合剩 2 個 lattice（What does the man want to drink? 多加了 what；No one likes apples.）；
+    其餘多半是「第一名的組合說不通卻照選」（I want no.、I want a man.、I want before.），正確詞在第二名
+- **v4（最後一版，看過 v3 結果後改；在跑之前 commit）**：`lattice-v4`，規則不變，只加第三個例句：
+  第一名的組合說不通（COOK + SHOE），候選 1 改用第二名（I cook soup.）。例句的詞 COOK、BOOK、LOOK、SHOE、SOUP、SHE 都不在 30 詞詞表、
+  dev 集、評估集、測試集裡（單元測試 `test_prompt_examples_do_not_overlap_sets` 通過）。依登記，這是 v1 之後的第 3 版，之後不再改
