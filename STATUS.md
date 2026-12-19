@@ -2408,3 +2408,18 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
   筆電 `ssh -N -L 11435:localhost:11434 at`，另一個終端機
   `python scripts/lattice_eval.py --lattices docs/lattice_latency_set.json --llm-model qwen3.5:4b --llm-url http://localhost:11435 --tag ssh_qwen3.5-4b`
 - 量完把 `outputs/lattice/runs_lattice_latency_set_*.jsonl` rsync 回伺服器（只有合成 lattice 的結果）
+
+## 補登記：gpt-oss:120b 加入 dev 比較（只當參考）（2026-12-19，使用者決定；登記時間以本節的 commit 時間為準，在下載與跑 120b 之前）
+
+- 背景：Groq 選項依規則 3 只有 qwen/qwen3.8-27b 通過延遲上限；gpt-oss-120b 在 Groq 的 p90 3.42 秒（3 題重問造成）不通過，而且依資料規則 dev lattice 不能送 Groq，
+  所以 120b 一直沒有 dev 準確率。12/17 合成 lattice 的試跑（只描述）120b 詞@3 13/20、27b 6/20，使用者想知道 120b 在真實 dev 上的表現
+- **照實註明：這是看過其他四個模型的 dev 結果、看過 Groq 延遲之後才加的**
+- 做法：在伺服器本機（cguhpc2，RTX 4000 Ada 20 GB + 系統記憶體 188 GB）用 Ollama 跑 `gpt-oss:120b`（約 65 GB，GPU 放不下，一部分在 CPU，記錄 GPU 比例），
+  資料不離開伺服器。設定同其他模型：定版 prompt v3、temperature 0、seed 0、`--llm-think low`、num_ctx 4096；不跑對照組（決策用的對照組是 qwen3.5:4b，已有）
+  - `lattice_eval.py --lattices outputs/lattice/dev_lattices.jsonl --llm-model gpt-oss:120b --llm-think low --tag gpt-oss-120b_v3`
+  - 意思對由 Claude 依同一套原則判（`docs/lattice_judge_dev_gpt-oss-120b_v3.csv`）
+- **延遲標準不變（p90 ≤ 3 秒、最大 ≤ 5 秒）**：120b 在 Groq 不通過，所以依規則 3 **不能被選**；它的 dev 結果**只當參考**，不改變任何部署選項的選擇與規則 2 的結論。
+  伺服器上的延遲（CPU 參與，會很慢）不代表任何部署選項
+- 限制：伺服器的 Ollama 版本（Q4 量化）與 Groq 上的 openai/gpt-oss-120b 不一定輸出相同，dev 結果只是 Groq 版本的近似；
+  Groq 免費方案每個模型每天 100 次請求，提早送出會讓每句送多次
+- 使用者另外要在筆電上用 Groq 的 120b 實際試 demo：那是使用者自己的試用（會把現場比的詞序列送到 Groq），不是登記的量測，不記成結果；正式上台用不用外部 API 仍要組內決定
