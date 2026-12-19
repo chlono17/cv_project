@@ -2381,3 +2381,9 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
 1. MacBook Air（qwen3.5:4b、9b）、Mac mini（qwen3.8:27b）、筆電經 ssh 到實驗室的延遲集
 2. 測試集：要等使用者看過 dev 結果並明確同意，才 `lattice_build.py --set test` 與 `lattice_eval.py … --final`（選定的模型與對照組各一次）；意思對由組員判
 3. Groq 要不要用（會送出現場比的詞序列）由組內決定
+
+### 伺服器本機的延遲集（2026-12-19，只描述、不是登記的延遲量測；在量之前寫）
+- 目的：登記的「實驗室」選項要從筆電經 ssh 量（筆電端看到的時間）。伺服器本機量到的是**下限**（少了網路與 ssh）：
+  如果本機的 p90 就超過 3 秒，這個選項不可能通過；本機通過則**不代表**經 ssh 也通過
+- 量：qwen3.5:4b、qwen3.5:9b、qwen3.8:27b（gpt-oss:20b 在 dev 上中位數就 10 秒，不量），`lattice_eval.py --lattices docs/lattice_latency_set.json --tag server_<模型>`，定版 v3
+- 不用這個結果選模型；選模型仍等筆電經 ssh、Mac mini、MacBook Air 的延遲集
