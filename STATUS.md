@@ -2387,3 +2387,24 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
   如果本機的 p90 就超過 3 秒，這個選項不可能通過；本機通過則**不代表**經 ssh 也通過
 - 量：qwen3.5:4b、qwen3.5:9b、qwen3.8:27b（gpt-oss:20b 在 dev 上中位數就 10 秒，不量），`lattice_eval.py --lattices docs/lattice_latency_set.json --tag server_<模型>`，定版 v3
 - 不用這個結果選模型；選模型仍等筆電經 ssh、Mac mini、MacBook Air 的延遲集
+- **結果（14:50～14:53，`355019d`；Ollama 0.34.4，GPU 比例都是 1.0；跑完卸載、`ollama serve` 已關）**：
+
+| 模型（伺服器本機，延遲集 20 個，暖機後含重試） | 中位數 / p90 / 最大（秒） | 本機就超過上限？ |
+|---|---|---|
+| qwen3.5:4b | 1.44 / 2.80 / 3.25 | 否（經 ssh 要再量） |
+| qwen3.5:9b | 3.26 / **4.55** / **5.19** | **是**（p90、最大都超過） |
+| qwen3.8:27b | 2.91 / **3.25** / 3.34 | **是**（p90 超過 3.0） |
+
+  - 依上面事先寫的推論：**實驗室選項下，qwen3.8:27b、qwen3.5:9b 不可能通過延遲上限**（經 ssh 只會更慢）；gpt-oss:20b 也不可能（dev 中位數 10 秒）。
+    實驗室選項剩 qwen3.5:4b 待經 ssh 確認；4b 依規則 2 不推薦 lattice
+  - 合成 lattice 上的詞@3（4b 7/20、9b 5/20、27b 8/20）只描述，干擾詞是隨機的，不代表 demo
+- 所以 qwen3.8:27b 還可能通過延遲上限的只剩 **Mac mini 32GB（待量）** 與 **Groq（已量通過，要組內同意）**
+
+### 筆電端還要量的延遲集（指令；筆電要先有這個分支的 `src/`、`scripts/`、`docs/`）
+- MacBook Air（插電、關掉其他程式）：
+  `python scripts/lattice_eval.py --lattices docs/lattice_latency_set.json --llm-model qwen3.5:4b --tag air_qwen3.5-4b`，9b 同樣（`--tag air_qwen3.5-9b`）
+- Mac mini：`python scripts/lattice_eval.py --lattices docs/lattice_latency_set.json --llm-model qwen3.8:27b --tag mini_qwen3.8-27b`
+- 實驗室經 ssh（伺服器先 `CUDA_VISIBLE_DEVICES=0 nohup ~/local/bin/ollama serve`；用 11435 避免和筆電本機 Ollama 衝突）：
+  筆電 `ssh -N -L 11435:localhost:11434 at`，另一個終端機
+  `python scripts/lattice_eval.py --lattices docs/lattice_latency_set.json --llm-model qwen3.5:4b --llm-url http://localhost:11435 --tag ssh_qwen3.5-4b`
+- 量完把 `outputs/lattice/runs_lattice_latency_set_*.jsonl` rsync 回伺服器（只有合成 lattice 的結果）
