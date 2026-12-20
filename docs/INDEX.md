@@ -38,6 +38,7 @@
 | [`llm_dev_judge_en.csv`](llm_dev_judge_en.csv)、[`llm_dev_judge_zh.csv`](llm_dev_judge_zh.csv) | dev 集的英文／繁中判分 | |
 | [`llm_air_judge.csv`](llm_air_judge.csv) | 筆電 qwen3.5:4b 輸出的判分表（S1，2026-12-04 填完） | |
 | [`llm_eval_set.csv`](llm_eval_set.csv) | §7.2 正式評估集（30 組），以 sha256 鎖定 | **正式評估前任何模型都不可跑** |
+| [`crowd_guide.md`](crowd_guide.md) | 手機錄製試辦版的操作說明（開伺服器、錄製、審核、訓練候選模型） | 報告之外的試辦；規則見 STATUS.md「手機錄製試辦版：事先登記」 |
 | [`llm_eval_sequences.csv`](llm_eval_sequences.csv) | 早期的評估詞序列（5 句 demo） | 舊檔，正式評估用 `llm_eval_set.csv` |
 
 ## 還沒合併進 master 的分支（2026-12-04）

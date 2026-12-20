@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASL 手語錄製（試辦）</title>
+<style>
+  :root { --fg: #222; --muted: #666; --accent: #b58a2a; --bg: #f5f4f0; --card: #fff; --bad: #b3261e; --good: #2e7d32; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; font: 16px/1.5 system-ui, -apple-system, "Noto Sans TC", sans-serif; color: var(--fg); background: var(--bg); }
+  main { max-width: 520px; margin: 0 auto; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  .card { background: var(--card); border-radius: 10px; padding: 14px; margin: 12px 0; }
+  label { display: block; margin: 8px 0 4px; font-weight: 600; }
+  input[type=text], select { width: 100%; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 6px; }
+  .consent { font-size: 0.9rem; color: var(--muted); }
+  .consent input { margin-right: 6px; }
+  button, .file { display: block; width: 100%; padding: 14px; margin-top: 12px; font-size: 17px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; text-align: center; }
+  button:disabled { background: #bbb; }
+  .file input { display: none; }
+  #status { white-space: pre-line; min-height: 1.5em; }
+  .bad { color: var(--bad); } .good { color: var(--good); }
+  .big { font-size: 2rem; font-weight: 700; text-align: center; letter-spacing: 1px; }
+  small { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>ASL 手語錄製（試辦版）</h1>
+  <small>電腦視覺期末專題 · 只給專題成員與受邀同學使用</small>
+
+  <div class="card">
+    <label for="code">你的代號（不要用真名）</label>
+    <input id="code" type="text" maxlength="32" placeholder="例如 s01" autocomplete="off">
+    <p class="consent"><label style="font-weight:400"><input id="consent" type="checkbox">
+      我了解並同意：影片<b>只在這支手機上處理，不會上傳</b>；只上傳雙手與身體的關鍵點座標、代號與詞，
+      只用於本課程專題、只給專題成員使用；我可以告知代號要求刪除我的資料。</label></p>
+  </div>
+
+  <div class="card">
+    <label for="word">要比的詞</label>
+    <select id="word"></select>
+    <p class="big" id="wordBig"></p>
+    <small>一段只比一個詞，前後各停一下；上半身和雙手都要在畫面裡，光線要夠。</small>
+    <label class="file" id="pick">錄影並上傳<input id="file" type="file" accept="video/*" capture="user"></label>
+  </div>
+
+  <div class="card"><div id="status">載入中…</div></div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
