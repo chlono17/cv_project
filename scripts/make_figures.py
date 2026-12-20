@@ -1,13 +1,21 @@
-"""期末簡報用的圖：全部用 matplotlib 從 outputs/ 的結果檔畫，不改任何既有檔案。
-讀原始結果檔：消融（outputs/ablation3d，配對方式同 final_compare.py）、模型比較（outputs/final/compare_table.csv）、
-  webcam session B（outputs/webcam/eval_chuyi_B.csv）、LLM 延遲（outputs/llm_compare/bench_air_qwen3.5-4b_improved.csv）、
-  詞彙規模（outputs/vocab_scale/summary_ladder.csv）。
-沒有逐筆結果檔的數字照抄 report_draft.md／STATUS.md（各函式註解寫出處）：兩者機率平均、三種評估的區間、ASL-LEX 比對、
-  手勢 G1L、LLM 判分、lattice、YOLO／速度稽核／v2-MSASL。
+"""期末簡報用的圖：每張圖的數字都由這支程式從結果檔讀出或重算，不手抄（2026-12-20 改：原本有幾張照抄報告數字）。
+  消融            outputs/ablation3d（配對方式同 final_compare.py）
+  模型比較        outputs/final/compare_table.csv、ensemble_paired.csv
+  webcam B        outputs/webcam/eval_chuyi_B.csv（名次）、ci_session_B.csv（以詞重抽的區間）
+  三種評估        ensemble_paired.csv、ci_session_B.csv、outputs/msasl/summary_test.txt（msasl_eval.py 的以人重抽區間）
+  手勢 G1L        outputs/gesture_tune_g1l/dev_CURL=1.3.csv（S4 定案門檻）
+  LLM 逐詞        docs/llm_air_judge.csv（判分）、outputs/llm_compare/bench_air_qwen3.5-4b_improved.csv（延遲）
+  整句模式        outputs/lattice/runs_{dev,test}_*.jsonl，用 aslcv.lattice 重算詞全對
+  詞彙規模        outputs/vocab_scale/summary_ladder.csv
+  其他延伸        outputs/yolo_eval/n640/gt_hands.csv、outputs/speed_audit/mechanism_summary.txt、outputs/{msasl,v2_msasl}/eval_test.csv
+錯誤分析不在這裡畫：直接用 error_analysis.py 跑出來的 outputs/figures/confusion_demo30.png。
 尺寸以「在 1920×1080 投影片上顯示的 px ÷ 100」為英吋，字級 ≥ 17pt（約等於投影片上 24px）。
-  nice python scripts/make_figures.py
-輸出：outputs/figures/slides/*.png（資料夾已有檔案就停，不覆蓋）
+  nice python scripts/make_figures.py --out outputs/figures/slides_v2
+輸出資料夾已有檔案就停，不覆蓋
 """
+import argparse
+import json
+import re
 import sys
 from pathlib import Path
 
@@ -20,9 +28,12 @@ from matplotlib import font_manager as fm
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
+sys.path.insert(0, str(REPO / "src"))
 from final_compare import nested_deep  # noqa: E402
+from aslcv import lattice as L  # noqa: E402
 
-OUT = REPO / "outputs/figures/slides"
+O = REPO / "outputs"
+OUT = None
 
 fm.fontManager.addfont("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
 fm.fontManager.addfont("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc")
@@ -52,7 +63,7 @@ def hgrid(ax):
 
 # 1 消融：15 組配對差值（seed × 折）。預訓練 = 巢狀選模 a2d − a2d_nopt；特徵 = GRU 256 外層測試
 def ablation_diffs(vocab):
-    A3 = REPO / "outputs/ablation3d"
+    A3 = O / "ablation3d"
 
     def outer(label):
         d = pd.read_csv(A3 / f"{vocab}_{label}.csv")
@@ -86,12 +97,15 @@ def ablation():
     save(fig, "ablation")
 
 
-# 2 模型比較（outputs/final/compare_table.csv；兩者平均取 report_draft §6.4）
+# 2 模型比較（compare_table.csv；兩者機率平均 = ensemble_paired.csv 的 score 列）
 def models():
-    t = pd.read_csv(REPO / "outputs/final/compare_table.csv").set_index(["vocab", "model"]).top1
+    t = pd.read_csv(O / "final/compare_table.csv").set_index(["vocab", "model"]).top1
     names = ["SVM", "RF", "GRU 不預訓練", "GRU", "Transformer"]
     labels = ["SVM", "RF", "GRU\n不預訓練", "GRU\n預訓練", "Transformer\n預訓練", "兩者\n機率平均"]
-    ens = {"demo30": 80.5, "all100": 73.6}
+    e = pd.read_csv(O / "final/ensemble_paired.csv")
+    e = e[(e.kind == "score") & (e.model == "機率平均")].set_index("vocab").top1
+    ens = {"demo30": e["demo30"], "all100": e["all100"]}
+    print("ensemble", ens)
     fig, ax = plt.subplots(figsize=(10.4, 7.0))
     x = np.arange(len(labels)); w = 0.38
     for i, (v, lab, c) in enumerate([("demo30", "30 詞", TEAL), ("all100", "100 詞", GREY)]):
@@ -105,7 +119,7 @@ def models():
 
 # 3 webcam session B：每段的名次（outputs/webcam/eval_chuyi_B.csv，伺服器重抽、兩者機率平均）
 def webcam():
-    d = pd.read_csv(REPO / "outputs/webcam/eval_chuyi_B.csv")
+    d = pd.read_csv(O / "webcam/eval_chuyi_B.csv")
     d = d[(d.source == "reextract") & (d.model == "機率平均")].copy()
     d["k"] = d.file.str.extract(r"_(\d+)\.")[0].astype(int)
     g = d.groupby("gloss")
@@ -131,12 +145,18 @@ def webcam():
     save(fig, "webcam_b")
 
 
-# 4 三種評估（數字取 report_draft §6.4、§6.7、§6.8～6.9）
+# 4 三種評估：交叉驗證（ensemble_paired.csv）、webcam B（ci_session_B.csv）、MS-ASL（msasl_eval.py 的 summary_test.txt）
 def evals():
-    rows = [("WLASL 比劃者分組\n5 折 × 3 seed", 80.5, None, None, TEAL),
-            ("webcam session B\n1 人、150 段", 76.7, 64.0, 88.0, ORANGE),
-            ("MS-ASL 全部片段\n9 人、112 段", 78.6, 75.0, 89.1, ORANGE),
-            ("MS-ASL 每人權重相同", 83.6, 72.3, 93.9, ORANGE)]
+    e = pd.read_csv(O / "final/ensemble_paired.csv")
+    cv = e[(e.vocab == "demo30") & (e.kind == "score") & (e.model == "機率平均")].top1.iloc[0]
+    ci = pd.read_csv(O / "webcam/ci_session_B.csv").set_index("metric").loc["top-1"]
+    line = next(l for l in (O / "msasl/summary_test.txt").read_text().splitlines() if l.strip().startswith("機率平均"))
+    n = [float(x) for x in re.findall(r"[\d.]+", line)]   # 片段數, 全部 top1 [lo, hi], 全部 top3 [..], 各人 top1 [lo, hi], ...
+    rows = [("WLASL 比劃者分組\n5 折 × 3 seed", cv, None, None, TEAL),
+            ("webcam session B\n1 人、150 段", ci.point * 100, ci.boot_lo * 100, ci.boot_hi * 100, ORANGE),
+            (f"MS-ASL 全部片段\n{int(n[0])} 段", n[1], n[2], n[3], ORANGE),
+            ("MS-ASL 每人權重相同", n[7], n[8], n[9], ORANGE)]
+    print("evals", [(r[1], r[2], r[3]) for r in rows])
     fig, ax = plt.subplots(figsize=(16.6, 5.6))
     for r, (lab, v, lo, hi, c) in enumerate(rows):
         if lo is not None:
@@ -147,43 +167,36 @@ def evals():
         ax.scatter([v], [r], s=260, color=c, zorder=3)
         ax.text(v, r - 0.3, f"{v:.1f}%", ha="center", fontsize=18, fontweight="bold", color=INK)
     ax.set_yticks(range(len(rows)), [r[0] for r in rows]); ax.invert_yaxis(); ax.set_ylim(len(rows) - 0.5, -0.75)
-    ax.set_xlim(50, 100); ax.set_xlabel("30 詞 top-1（%），線段 = 95% 區間"); vgrid(ax); ax.tick_params(axis="y", length=0)
+    ax.set_xlim(50, 100); ax.set_xlabel("30 詞 top-1（%），線段 = 95% 區間（bootstrap）"); vgrid(ax); ax.tick_params(axis="y", length=0)
     save(fig, "evals")
 
 
-# 5 錯誤分析（report_draft §6.6：ASL-LEX 標註比對）
-def confusion():
-    cats = ["手的位置相同", "動作相同", "手形相同"]
-    top, rnd = [50, 62, 15], [31, 47, 5]
-    fig, ax = plt.subplots(figsize=(10.4, 7.0))
-    x = np.arange(3); w = 0.38
-    for i, (vals, lab, c) in enumerate([(top, "最常混淆的 20 組詞", ORANGE), (rnd, "隨機配對的詞", GREY)]):
-        b = ax.bar(x + (i - 0.5) * w, vals, w, color=c, label=lab)
-        ax.bar_label(b, fmt="%d%%", padding=4, fontsize=17, color=INK)
-    ax.set_xticks(x, cats, fontsize=18); ax.set_ylim(0, 80); ax.set_ylabel("符合的比例（%）")
-    ax.legend(frameon=False, loc="upper right"); hgrid(ax); ax.tick_params(axis="x", length=0)
-    save(fig, "confusion")
-
-
-# 6 手勢 G1L（STATUS「S4 重跑（G1L）結果與定案」）
+# 6 手勢 G1L：S4 定案門檻（CURL 1.3）在 G1L 上的結果，hit = 認出正確手勢
 def gesture():
-    labs = ["1 根手指", "2 根手指", "3 根手指", "比讚", "搖手", "合掌", "握拳"]
-    vals = [10, 9, 9, 5, 1, 8, 9]
+    d = pd.read_csv(O / "gesture_tune_g1l/dev_CURL=1.3.csv")
+    d = d[d.cond == "G1L"]
+    names = [("one", "1 根手指"), ("two", "2 根手指"), ("three", "3 根手指"), ("thumb", "比讚"), ("wave", "搖手"), ("prayer", "合掌"), ("fist", "握拳")]
+    vals = [int((d[d.gloss == g].outcome == "hit").sum()) for g, _ in names]
+    tot = [int((d.gloss == g).sum()) for g, _ in names]
+    print("gesture", vals, tot)
+    labs = [l for _, l in names]
     fig, ax = plt.subplots(figsize=(9.6, 6.6))
-    b = ax.barh(labs, vals, color=[ORANGE if v <= 5 else TEAL for v in vals], height=0.62)
-    ax.bar_label(b, labels=[f"{v}/10" for v in vals], padding=6, fontsize=17, color=INK)
-    ax.invert_yaxis(); ax.set_xlim(0, 11); ax.set_xticks([0, 2, 4, 6, 8, 10]); ax.set_xlabel("認出的段數（每種 10 段）")
+    b = ax.barh(labs, vals, color=[ORANGE if v <= t / 2 else TEAL for v, t in zip(vals, tot)], height=0.62)
+    ax.bar_label(b, labels=[f"{v}/{t}" for v, t in zip(vals, tot)], padding=6, fontsize=17, color=INK)
+    ax.invert_yaxis(); ax.set_xlim(0, max(tot) + 1); ax.set_xlabel(f"認出的段數（每種 {max(tot)} 段）")
     vgrid(ax); ax.tick_params(axis="y", length=0)
     save(fig, "gesture")
 
 
-# 7 LLM 逐詞模式：判分（STATUS「判分結果」）＋ 延遲（outputs/llm_compare/bench_air_qwen3.5-4b_improved.csv）
+# 7 LLM 逐詞模式：判分（docs/llm_air_judge.csv）＋ 延遲（outputs/llm_compare/bench_air_qwen3.5-4b_improved.csv）
 def llm():
-    d = pd.read_csv(REPO / "outputs/llm_compare/bench_air_qwen3.5-4b_improved.csv")
+    d = pd.read_csv(O / "llm_compare/bench_air_qwen3.5-4b_improved.csv")
     fig, (a, b) = plt.subplots(1, 2, figsize=(16.6, 6.2), gridspec_kw=dict(width_ratios=[1, 1.35]))
-    bars = a.bar(["意思對", "文法對", "繁中對"], [20, 19, 18], color=TEAL, width=0.55)
-    a.bar_label(bars, labels=["20/20", "19/20", "18/20"], padding=4, fontsize=17, color=INK)
-    a.set_ylim(0, 22); a.set_yticks([0, 5, 10, 15, 20]); a.set_title("20 句中幾句對"); hgrid(a); a.tick_params(axis="x", length=0)
+    j = pd.read_csv(REPO / "docs/llm_air_judge.csv")
+    k = [int(j[c].sum()) for c in ("meaning", "grammar", "zh_ok")]
+    bars = a.bar(["意思對", "文法對", "繁中對"], k, color=TEAL, width=0.55)
+    a.bar_label(bars, labels=[f"{v}/{len(j)}" for v in k], padding=4, fontsize=17, color=INK)
+    a.set_ylim(0, len(j) + 2); a.set_title(f"{len(j)} 句中幾句對"); hgrid(a); a.tick_params(axis="x", length=0)
     s = np.sort(d.secs.values)
     b.scatter(s, np.arange(len(s)), s=80, color=TEAL, zorder=3)
     b.axvline(3, color=ORANGE, ls="--", lw=2); b.text(2.95, len(s) - 0.5, "上限 3 秒", ha="right", va="top", color=ORANGE, fontsize=17)
@@ -194,23 +207,35 @@ def llm():
     save(fig, "llm")
 
 
-# 8 整句模式（STATUS「lattice dev 執行紀錄」「lattice 測試集結果」：詞全對 @3，100 組）
+# 8 整句模式：每組 lattice 的 3 個候選裡有沒有「詞全對」（aslcv.lattice.hit_rank）；取第一名 = 每個位置拿第一名
 def lattice():
+    def score(split, tag):
+        rs = [json.loads(l) for l in open(O / f"lattice/runs_{split}_lattices_{tag}.jsonl")]
+        rs = [r for r in rs if not r.get("warmup")]
+        hit = sum(L.hit_rank(r["cands"], r["sequence"].split()) is not None for r in rs)
+        top = sum(L.same_words(L.top1(r["positions"]), r["sequence"].split()) for r in rs)
+        return hit, top, len(rs)
+
+    tags = {"dev": ["qwen3.5-4b_v3", "qwen3.8-27b_v3", "gpt-oss-120b_v3"],
+            "test": ["qwen3.5-4b_baseline", "qwen3.8-27b_v3", "gpt-oss-120b_v3"]}
+    res = {k: [score(k, t) for t in v] for k, v in tags.items()}
+    print("lattice", res)
+    n = res["test"][0][2]
     labs = ["取第一名\n（不用 LLM）", "qwen3.5\n4b", "qwen3.8\n27b（選定）", "gpt-oss\n120b（參考）"]
-    dev, test = [53, 64, 70, 71], [50, 64, 69, 80]
     fig, ax = plt.subplots(figsize=(10.4, 7.0))
     x = np.arange(4); w = 0.38
-    for i, (vals, lab, c) in enumerate([(dev, "dev（WLASL 預測）", GREY), (test, "測試集（自錄 webcam）", TEAL)]):
+    for i, (k, lab, c) in enumerate([("dev", "dev（WLASL 預測）", GREY), ("test", "測試集（自錄 webcam）", TEAL)]):
+        vals = [res[k][0][1]] + [h for h, _, _ in res[k]]
         bb = ax.bar(x + (i - 0.5) * w, vals, w, color=c, label=lab)
         ax.bar_label(bb, padding=4, fontsize=17, color=INK)
-    ax.set_xticks(x, labs, fontsize=17); ax.set_ylim(0, 100); ax.set_ylabel("100 組中有詞全對候選的組數")
+    ax.set_xticks(x, labs, fontsize=17); ax.set_ylim(0, n); ax.set_ylabel(f"{n} 組中有詞全對候選的組數")
     ax.legend(frameon=False, loc="upper left"); hgrid(ax); ax.tick_params(axis="x", length=0)
     save(fig, "lattice")
 
 
 # 9 詞彙規模（outputs/vocab_scale/summary_ladder.csv，兩模型平均、不預訓練）
 def vocab():
-    d = pd.read_csv(REPO / "outputs/vocab_scale/summary_ladder.csv")
+    d = pd.read_csv(O / "vocab_scale/summary_ladder.csv")
     d = d[(d.net == "ens") & (d.pretrain == "nopt")].sort_values("rung")
     fig, ax = plt.subplots(figsize=(10.4, 7.0))
     x = np.arange(len(d))
@@ -223,13 +248,20 @@ def vocab():
     save(fig, "vocab")
 
 
-# 10 其他延伸（STATUS「v2-B 人工標註真值版」「速度稽核」「MS-ASL 資料擴充：結果」）
+# 10 其他延伸：YOLO 人工標註（gt_hands.csv）、速度稽核（speed_audit.py --mechanism 的 summary）、v1 vs v2-MSASL（eval_test.csv）
 def extras():
-    panels = [("YOLO vs MediaPipe", ["MediaPipe", "YOLO"], [67.5, 19.3], "人工標註 274 隻手抓到（%）"),
-              ("動作快時", ["快的幀", "其他幀"], [62.9, 95.9], "MediaPipe 偵測到手（%）"),
-              ("加 MS-ASL 訓練", ["v1", "v2-MSASL"], [78.6, 89.3], "MS-ASL test top-1（%）")]
+    g = pd.read_csv(O / "yolo_eval/n640/gt_hands.csv").groupby("model").found
+    yolo = (g.mean() * 100).reindex(["mediapipe", "yolo"]).values
+    n_hands = int(g.count()["mediapipe"])
+    m = re.search(r"快幀 ([\d.]+)%、其他 ([\d.]+)%", (O / "speed_audit/mechanism_summary.txt").read_text())
+    speed = [float(m.group(1)), float(m.group(2))]
+    acc = [(pd.read_csv(O / f"{d}/eval_test.csv").query("model == '機率平均'")["rank"] == 1).mean() * 100 for d in ("msasl", "v2_msasl")]
+    print("extras", yolo, speed, acc)
+    panels = [(["MediaPipe", "YOLO"], yolo, f"人工標註 {n_hands} 隻手抓到（%）"),
+              (["快的幀", "其他幀"], speed, "MediaPipe 偵測到手（%）"),
+              (["v1", "v2-MSASL"], acc, "MS-ASL test top-1（%）")]
     fig, axes = plt.subplots(1, 3, figsize=(16.6, 4.6))
-    for ax, (t, labs, vals, yl) in zip(axes, panels):
+    for ax, (labs, vals, yl) in zip(axes, panels):
         b = ax.bar(labs, vals, color=[TEAL, GREY], width=0.55)
         ax.bar_label(b, fmt="%.1f", padding=4, fontsize=17, color=INK)
         ax.set_ylim(0, 110); ax.set_yticks([0, 25, 50, 75, 100]); ax.set_title(yl, fontsize=17, fontweight="normal", color=SOFT)
@@ -239,8 +271,11 @@ def extras():
 
 
 if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default=str(O / "figures/slides_v2"))
+    OUT = Path(ap.parse_args().out)
     if OUT.exists() and any(OUT.iterdir()):
         sys.exit(f"{OUT} 已有檔案，不覆蓋")
     OUT.mkdir(parents=True, exist_ok=True)
-    for f in (ablation, models, webcam, evals, confusion, gesture, llm, lattice, vocab, extras):
+    for f in (ablation, models, webcam, evals, gesture, llm, lattice, vocab, extras):
         f()
