@@ -3012,6 +3012,58 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
   - 依補登記：延遲標準不變，120b 在 Groq 的 p90 3.42 秒不通過 → **不能被選，結論不變**（規則 2、3 的結果同 12/18）
   - 伺服器版本（Ollama，量化）不一定等於 Groq 的 openai/gpt-oss-120b；Groq 上 120b 的 3 題重問（12/17，合成 lattice）在這裡的 dev 上沒有出現
 
+## 補登記：lattice 測試集與 120b 參考（2026-12-21，使用者決定；登記時間以本節的 commit 時間為準，在 build 測試集之前）
+
+- 使用者同意跑測試集（`docs/llm_lattice_test_set.csv` 20 序列 × webcam session A 的 v1 預測，每序列抽 5 次、seed 1 → 100 個；`lattice_build.py --set test`）。
+  **只跑一次**：`lattice_eval.py` 一律加 `--final`（輸出已存在就拒絕）；跑完不再改 prompt、模型或規則
+- **規則 4 的「選定的模型」= 組內決定的 Groq `qwen/qwen3.8-27b`**（見「組內決定：展示時使用 Groq」）。但依資料規則，`outputs/` 產生的測試集**不能送 Groq**，
+  所以用**伺服器本機 Ollama 的 `qwen3.8:27b`** 代替。照實寫：本機（Q4 量化）與 Groq 上的模型**不一定輸出相同**，測試集的數字是本機版本的
+- **對照組** = qwen3.5:4b 的 `--baseline`（每個位置取第一名 → `make_sentence_v2`，demo 現在的設定），與 dev 的「對照組的定義」相同。
+  實作：qwen3.8:27b 那一次執行加 `--baseline` 時，程式的對照組會用同一個 `--llm-model`；為了讓對照組是 qwen3.5:4b，對照組另外用
+  `--llm-model qwen3.5:4b --baseline --final --tag qwen3.5-4b_baseline` 跑一次（這次執行也會產生 4b 的 lattice 候選，**只列出、不參與任何結論**）
+- **gpt-oss:120b 也在伺服器本機跑一次測試集，只當參考**（同 12/19 補登記：Groq 上延遲不通過 → 依規則 3 不能被選，不改任何結論）。
+  照實寫：**這是看過 dev 結果之後才加的**。設定 `--llm-think low`、不加 `--baseline`
+- 設定與 dev 相同：定版 prompt **v3**、temperature 0、seed 0、num_ctx 4096；qwen3.8:27b thinking 關
+- **意思對由組員判**（登記），Claude 不判：`lattice_score.py` 只產生判分表 `docs/lattice_judge_test_<tag>.csv`，英文與期望答案完全相同的自動算對，其餘留空
+- 依規則 4，結果照實記錄；規則 2 的推薦與否仍以 dev 為準（登記沒有寫測試集要重新套規則 2），測試集的數字只報告
+- 執行：伺服器 GPU 0（先看 `nvidia-smi`）、`nice`、`ollama serve` 只聽 127.0.0.1；順序 qwen3.8:27b → qwen3.5:4b（對照組）→ gpt-oss:120b（最慢，最後）；每個跑完卸載，全部做完關掉 `ollama serve`
+
+### lattice 測試集結果（2026-12-20 20:14～21:01，依補登記 `614525a`；cguhpc2 GPU 0、Ollama 0.34.4、只聽 127.0.0.1）
+
+- 照實註明：本節標題的日期依使用者指示寫 12-21，實際登記 commit 與執行都在 **2026-12-20**（commit `614525a` 20:14:10，build 20:14:24）
+- 20:14:24 `python scripts/lattice_build.py --set test` → `outputs/lattice/test_lattices.jsonl`（100 個 = 20 序列 × 5，seed 1；webcam session A 的 v1 預測，每詞 5 段）
+  - **覆蓋率 96/100**（Wilson 90～98%）；每個位置都是第一名正確：50/100（40～60%）
+  - 250 個位置中正確詞排名：第 1 名 192（76.8%）、第 2 名 29（11.6%）、第 3 名 25（10.0%）、不在前三名 4（1.6%）
+  - dev（WLASL）的覆蓋率是 75/100：session A 是同一個人、同一場景，正確詞多半留在前三名
+- 執行（每個都加 `--final`；`--final` 以輸出檔名判斷，每個 tag 一個檔，不需要改程式）：
+  - 20:14～20:21 `lattice_eval.py --lattices outputs/lattice/test_lattices.jsonl --final --tag qwen3.8-27b_v3 --llm-model qwen3.8:27b --baseline`（GPU 比例 **1.0**，16.09 GB）
+  - 20:21～20:25 `… --final --tag qwen3.5-4b_baseline --llm-model qwen3.5:4b --baseline`（GPU 比例 **1.0**，2.91 GB）：**決策用的對照組**
+  - 20:25～21:01 `… --final --tag gpt-oss-120b_v3 --llm-model gpt-oss:120b --llm-think low --llm-timeout 600`（GPU 比例 **0.288**，61.52 GB；`--llm-timeout 600` 與 12/19 dev 相同）
+  - 三次都沒有連線錯誤、沒有 429；每個跑完卸載，21:01 後 `ollama serve` 已關（GPU 0 回到 2 MiB）
+
+| 模型（測試集 100 個） | 覆蓋率 | 詞@1 | **詞@3** | 退回 | 對照組詞@1 | 意思@1／意思@3 | 伺服器延遲 中位數 / p90 / 最大（秒，只描述） |
+|---|---|---|---|---|---|---|---|
+| **qwen3.8:27b（選定模型的本機代替）** | 96（90～98） | 58（48～67） | **69（59～77）** | 1（0～5） | 50（40～60） | **待組員判分** | 2.88 / 3.52 / 6.65 |
+| qwen3.5:4b（只列出；它的 `--baseline` 是決策用對照組） | 96 | 53（43～62） | 64（54～73） | 4（2～10） | 50 | 待組員判分 | 1.44 / 2.75 / 3.36 |
+| gpt-oss:120b（**參考，不能被選**） | 96 | 64（54～73） | 80（71～87） | 0（0～4） | 50 | 待組員判分 | 20.08 / 29.68 / 42.29 |
+
+（數字 = 100 個中的個數 = %；括號是 Wilson 95% 區間，把 100 個當獨立，同序列的 5 次抽樣相關，實際更寬。
+對照組詞@1 = 每個位置取第一名，與模型無關，都是 50）
+
+- **qwen3.8:27b vs 對照組**：詞@3 69 vs 詞@1 50，多 19 個；20 個序列中 9 個詞@3 比對照組多、0 個比較少。測試集上沒有重新套規則 2（登記），只報告
+- **dev → 測試**：qwen3.8:27b 詞@3 dev 70 → 測試 69；對照組詞@1 dev 53 → 測試 50。兩邊資料來源不同（WLASL vs session A），差距在區間內，**這個樣本量無法判斷**有沒有變化
+- **120b（參考）**：詞@3 80，比 27b 多 11 個，區間（71～87 vs 59～77）有重疊；看完 dev 才加、延遲不通過，**不能被選、不改任何結論**
+- 本機 qwen3.8:27b 與 demo 實際用的 Groq `qwen/qwen3.8-27b` **不一定輸出相同**；測試集的數字是本機版本的
+- 對照組造句（`make_sentence_v2`）沒通過檢查、改顯示詞序列的：qwen3.5:4b 12 句、qwen3.8:27b 1 句、120b 沒跑對照組（這些算意思錯）
+- 伺服器延遲只描述（不是登記的延遲量測）；qwen3.8:27b 的 p90 3.52 秒與 12/19 本機延遲集的 3.25 秒同樣超過 3 秒，demo 依組內決定用 Groq
+
+### 測試集判分（組員判，Claude 不判）
+- 判分表（只產生）：英文與期望答案完全相同的已自動填 1，其餘留空
+  - `docs/lattice_judge_test_qwen3.8-27b_v3.csv`：119 列，**待判 4**
+  - `docs/lattice_judge_test_qwen3.5-4b_baseline.csv`：110 列，**待判 28**（其中 `who = top1` 的 14 列是決策用對照組的意思@1；`who = lattice` 的 14 列是 4b 自己的候選，只列出，但程式要全部填完才算分）
+  - `docs/lattice_judge_test_gpt-oss-120b_v3.csv`：80 列，**待判 21**（參考）
+- 判法：`meaning` 填 1／0、`reason` 寫理由；原則沿用 9/28（只照抄詞序列 → 錯；主詞換人、否定消失、沒主詞的陳述句寫成命令句 → 錯；冠詞、單複數、時態不改變意思 → 對）
+- 判完各跑一次 `python scripts/lattice_score.py --runs outputs/lattice/runs_test_lattices_<tag>.jsonl --judge docs/lattice_judge_test_<tag>.csv` 得到意思@1／意思@3，結果補進本節
 ## X7 收尾：停在現有記錄（偏離登記；2026-12-19，使用者決定）
 
 - **決定**：X7 不再補錄，停在現有記錄。原因：期末時間不足，筆電鏡頭的時間改給 v2-2000 webcam 驗證（12/24 繳交）
