@@ -3012,6 +3012,22 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
   - 依補登記：延遲標準不變，120b 在 Groq 的 p90 3.42 秒不通過 → **不能被選，結論不變**（規則 2、3 的結果同 12/18）
   - 伺服器版本（Ollama，量化）不一定等於 Groq 的 openai/gpt-oss-120b；Groq 上 120b 的 3 題重問（12/17，合成 lattice）在這裡的 dev 上沒有出現
 
+## 補登記：lattice 測試集與 120b 參考（2026-12-21，使用者決定；登記時間以本節的 commit 時間為準，在 build 測試集之前）
+
+- 使用者同意跑測試集（`docs/llm_lattice_test_set.csv` 20 序列 × webcam session A 的 v1 預測，每序列抽 5 次、seed 1 → 100 個；`lattice_build.py --set test`）。
+  **只跑一次**：`lattice_eval.py` 一律加 `--final`（輸出已存在就拒絕）；跑完不再改 prompt、模型或規則
+- **規則 4 的「選定的模型」= 組內決定的 Groq `qwen/qwen3.8-27b`**（見「組內決定：展示時使用 Groq」）。但依資料規則，`outputs/` 產生的測試集**不能送 Groq**，
+  所以用**伺服器本機 Ollama 的 `qwen3.8:27b`** 代替。照實寫：本機（Q4 量化）與 Groq 上的模型**不一定輸出相同**，測試集的數字是本機版本的
+- **對照組** = qwen3.5:4b 的 `--baseline`（每個位置取第一名 → `make_sentence_v2`，demo 現在的設定），與 dev 的「對照組的定義」相同。
+  實作：qwen3.8:27b 那一次執行加 `--baseline` 時，程式的對照組會用同一個 `--llm-model`；為了讓對照組是 qwen3.5:4b，對照組另外用
+  `--llm-model qwen3.5:4b --baseline --final --tag qwen3.5-4b_baseline` 跑一次（這次執行也會產生 4b 的 lattice 候選，**只列出、不參與任何結論**）
+- **gpt-oss:120b 也在伺服器本機跑一次測試集，只當參考**（同 12/19 補登記：Groq 上延遲不通過 → 依規則 3 不能被選，不改任何結論）。
+  照實寫：**這是看過 dev 結果之後才加的**。設定 `--llm-think low`、不加 `--baseline`
+- 設定與 dev 相同：定版 prompt **v3**、temperature 0、seed 0、num_ctx 4096；qwen3.8:27b thinking 關
+- **意思對由組員判**（登記），Claude 不判：`lattice_score.py` 只產生判分表 `docs/lattice_judge_test_<tag>.csv`，英文與期望答案完全相同的自動算對，其餘留空
+- 依規則 4，結果照實記錄；規則 2 的推薦與否仍以 dev 為準（登記沒有寫測試集要重新套規則 2），測試集的數字只報告
+- 執行：伺服器 GPU 0（先看 `nvidia-smi`）、`nice`、`ollama serve` 只聽 127.0.0.1；順序 qwen3.8:27b → qwen3.5:4b（對照組）→ gpt-oss:120b（最慢，最後）；每個跑完卸載，全部做完關掉 `ollama serve`
+
 ## X7 收尾：停在現有記錄（偏離登記；2026-12-19，使用者決定）
 
 - **決定**：X7 不再補錄，停在現有記錄。原因：期末時間不足，筆電鏡頭的時間改給 v2-2000 webcam 驗證（12/24 繳交）
