@@ -1,0 +1,21 @@
+id,type,sequence,expected_en,expected_zh_tw
+1,無主詞陳述,NEED COMPUTER,I need a computer.|I need the computer.,我需要一台電腦。|我需要電腦。
+2,無主詞陳述,LIKE COMPUTER,I like computers.|I like the computer.|I like my computer.,我喜歡電腦。
+3,無主詞陳述,HELP MOTHER,I help my mother.|I help mother.,我幫忙媽媽。|我幫我媽媽。
+4,疑問詞問句,WHO DEAF,Who is deaf?,誰是聾人？
+5,疑問詞問句,WHO DRINK,Who drinks?|Who is drinking?,誰在喝？|誰要喝？
+6,疑問詞問句,WHO WANT CANDY,Who wants candy?|Who wants some candy?,誰想要糖果？
+7,疑問詞問句,WHAT DRINK,What do you drink?|What are you drinking?,你喝什麼？|你在喝什麼？
+8,ASL 語序,FAMILY NEED WHAT,What does the family need?|What does your family need?|What does my family need?,家人需要什麼？|你的家人需要什麼？
+9,ASL 語序,COMPUTER WANT WHO,Who wants the computer?|Who wants a computer?,誰想要電腦？|誰想要那台電腦？
+10,ASL 語序,APPLE EAT WHO,Who eats apples?|Who is eating the apple?|Who eats the apple?,誰吃蘋果？|誰在吃蘋果？
+11,第三人稱主詞,DOCTOR TELL FAMILY,The doctor tells my family.|The doctor tells the family.|The doctor told my family.,醫生告訴家人。|醫生告訴我的家人。
+12,第三人稱主詞,MAN LIKE DOG,The man likes dogs.|The man likes the dog.,那個男人喜歡狗。
+13,第三人稱主詞,MOTHER WALK,My mother walks.|My mother is walking.|Mother walks.|Mother is walking.,媽媽在走路。|我媽媽在走路。
+14,第三人稱主詞,DOCTOR WORK,The doctor works.|The doctor is working.,醫生在工作。
+15,第三人稱主詞,FAMILY DEAF,My family is deaf.|The family is deaf.,我的家人是聾人。|我家人都是聾人。
+16,時間詞,LATER EAT PIZZA,I will eat pizza later.|I'll eat pizza later.,我等一下會吃披薩。|我晚點要吃披薩。
+17,時間詞,TELL DOCTOR LATER,I will tell the doctor later.|I'll tell the doctor later.,我等一下會告訴醫生。|我晚點再告訴醫生。
+18,一詞多義,TIME GO SCHOOL,It is time to go to school.|It's time to go to school.,該去上學了。|是去上學的時間了。
+19,否定/肯定,NO NEED DOCTOR,"No, I don't need a doctor.|No, I do not need a doctor.|I don't need a doctor.|I do not need a doctor.",不，我不需要看醫生。|我不需要醫生。
+20,否定/肯定,YES DEAF,"Yes, I am deaf.|Yes, I'm deaf.",是的，我是聾人。|對，我是聾人。

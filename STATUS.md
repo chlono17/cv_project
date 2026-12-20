@@ -2048,6 +2048,423 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
 - 解讀（照登記）：v2 在 MS-ASL test 上較高，**可能只是熟悉了 MS-ASL 的影片風格**；換到 webcam 等其他環境是否也較好，要等 v2 webcam 驗證。
   報告與簡報中 v1 的結果不改，v2 另立一頁並註明以上限制；demo 繼續用 v1
 
+## LLM 從前三名造句：事先登記（2026-12-17；登記時間以本節的 commit 時間為準，在建任何 lattice、跑任何模型之前）
+
+README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）一直沒做（見「LLM：凍結後的變更計畫」）。這條線把它做出來：
+比劃者連續比完一句（`--auto-segment`），每個位置有前三名與機率；LLM 挑出合理的詞組合，給最多 3 個候選句子；
+比劃者用 1/2/3 根手指選句子，交叉 = 都不對 → 退回逐詞確認。**demo 不加 `--lattice` 時行為完全不變**。
+
+### 不動的東西
+- 辨識系統（凍結）、`src/aslcv/sentence.py` 與 `docs/llm_eval_set.csv`（sha256 `ca7ce059…`，2026-12-17 核對仍相同；`sentence.py` 自 `82ec50d` 起沒改）
+- 新功能寫在 `src/aslcv/lattice.py`（只 import `sentence.check`、`is_copy`）；後端抽象 `src/aslcv/llm_backend.py`
+- 評估集不跑、不用來調任何東西（E5 是另一件事）；session B 不用
+
+### 輸入、輸出、檢查
+- 輸入：每個位置 `[{gloss, p}] × 3`，依比的順序；給模型的文字是 `1: WANT 0.62 | WHAT 0.20 | PINK 0.04`，一行一個位置
+- 輸出（structured output）：`{"candidates": [{"glosses": [...], "en": "...", "zh_tw": "..."}]}`，最多 3 個，最可能的放第一個
+- prompt `lattice-v1`（`lattice.SYSTEM_LATTICE`，跟程式一起 commit，在任何執行之前）：通用規則沿用改良 prompt（保留詞、可補功能詞、
+  沒疑問詞不可問句、沒主詞用 I／you、不可照抄、繁中用台灣繁體），加上「每個位置各挑一個」「優先高機率，只有明顯更合理才挑低的」。
+  兩個例句的詞（READ、BOOK、SISTER、COOK、WHERE…）**全部不在 30 詞詞表裡**，所以不可能和 dev 集、評估集、測試集重疊（單元測試檢查）
+- 每個候選各自檢查，不合就丟掉：
+  1. glosses 從每個位置各挑一個前三名、每個位置剛好用一次（二分圖匹配；順序可以依英文語序調整）
+  2. 英文通過 `sentence.check()`（§7.1 原規則，含 NO = no／not）
+  3. 句子完整：不是照抄詞序列（`is_copy`）、結尾是 . ? !；繁中不是空的
+  4. 同一組詞（不管順序）只留第一個
+- 一個都不合 → 把問題回給模型重試一次（同改良 prompt 的做法）；還是沒有 → demo 退回逐詞確認。候選的順序用模型給的，不另外依機率重排
+
+### 評估資料（不用新錄影）
+- **dev**：`docs/llm_dev_set.csv` 20 個序列。每個詞從 WLASL 交叉驗證的 out-of-fold 預測（`outputs/final/probs/demo30_gru_h256.npz`、
+  `demo30_transformer_h128.npz`，部署的大小；seed 0 的 5 折，GRU 與 Transformer 機率平均）**隨機抽一支同詞影片**，取它的前三名與機率；
+  每序列抽 5 次（seed 0）→ 100 個 lattice（`scripts/lattice_build.py --set dev`）。只在伺服器或本機跑，不送外部 API。prompt 只能依 dev 調
+- **測試**：新寫的 `docs/llm_lattice_test_set.csv` 20 個序列（2026-12-17 寫，在任何執行之前；題型：無主詞陳述 3、疑問詞問句 4、ASL 語序 3、
+  第三人稱 5、時間詞 2、一詞多義 1、否定／肯定 2）。程式檢查過：每個序列跟評估集、dev 集、改良 prompt 例句都沒有「相同或子序列」的關係；
+  所有期望英文都通過 `sentence.check()`。lattice 來源：**webcam session A** 的預測（`outputs/webcam/eval_chuyi_A.csv`，`model = 機率平均`、
+  `source = laptop`，與 demo 相同的筆電關鍵點）；每序列抽 5 次（seed 1）→ 100 個（`lattice_build.py --set test`）
+  - 為什麼用 session A：跟 demo 同一個場景（webcam、筆電 MediaPipe），30 個詞每個都有 5 段。session A 的辨識結果以前看過、用來做過手勢的決定，
+    但 LLM 從來沒有依它調過；辨識系統凍結，所以不影響這個測試。不用 MS-ASL：不是 webcam 場景、主要來自 1 人
+  - 測試集只跑一次：用選定的模型（與對照組）各跑一次，`lattice_eval.py --final`（輸出已存在就拒絕）；跑完照實記錄，不再改任何東西
+- **延遲**：`docs/lattice_latency_set.json`，dev 集 20 個序列配上**人工合成**的干擾詞與機率（`scripts/lattice_latency_set.py`，seed 0，
+  正確詞放第 1／2／3 名的機率 0.6／0.25／0.15）。完全不讀 data/、models/、outputs/，**是唯一可以送外部 API 的 lattice**；只量延遲，不算準確率
+
+### 指標（`scripts/lattice_eval.py`、`lattice_score.py`）
+- **詞@3（主要指標）**：前 3 個候選裡有「詞全對」的比例（同一組詞，不管順序）。比劃者看得到 3 句，這代表「不用退回逐詞確認」的機會
+- 詞@1：第 1 個候選詞全對；**意思@1／意思@3**：詞全對而且英文意思對（跟期望答案之一相同自動算對，其餘人工判，原則沿用 9/28；
+  dev 可由 Claude 判，**測試集由組員判**）
+- 覆蓋率：正確詞序列在 lattice 裡（每個位置的正確詞都在前三名）＝ LLM 能做到的上限；退回率：沒有合格候選
+- **對照組**：每個位置直接取第一名，送 `make_sentence_v2`（demo 現在的設定）→ 詞@1、意思@1
+- 延遲：暖機後（第一個 lattice 先跑一次不算）每個 lattice 的時間，含重試；中位數、p90、最大
+- 不確定性：比例附 Wilson 95% 區間。同一序列的 5 次抽樣共用詞序列，session A 每個詞只有 5 段，所以區間偏窄；另外列「20 個序列各自的結果」
+
+### 模型與設定
+- 在伺服器 RTX 4000 Ada（20 GB；GPU 0）比：**qwen3.5:4b、qwen3.5:9b、gpt-oss:20b**；qwen3.8:27b 也跑（Mac mini 32GB 的部署候選，9/28 在這張卡上跑過）
+- 設定：temperature 0、seed 0、thinking 關（gpt-oss 關不掉，用 reasoning low）、num_ctx 4096；Ollama 用完卸載（keep_alive 0）
+- 跑之前看 `nvidia-smi`，GPU 0 有人用就等
+
+### 決策規則（看任何結果之前定下）
+1. **prompt 定版**：只用 qwen3.5:4b 在 dev 調；`lattice-v1` 之後最多再改 3 版，每一版在跑之前 commit；
+   定版 = dev 詞@3 最高的那一版（同分比意思@3，再同分取較早的版本）。然後所有模型用定版 prompt 跑 dev
+2. **要不要推薦 lattice 模式**：選定的模型在 dev 上 **詞@3 ≥ 對照組詞@1 + 10 個百分點，且意思@3 ≥ 對照組意思@1 + 10 個百分點** → 推薦；
+   否則 `--lattice` 只保留為選項，報告照實寫。不論結果，demo 預設都不變（不加 `--lattice` = 逐詞確認）；上台用不用由組內決定並記在本節
+3. **選模型**（每個部署選項各選一次）：在那個選項跑得動、而且通過延遲上限的模型中，選 dev 詞@3 最高的；
+   跟最高的差距 ≤ 3 個百分點（100 個 lattice 中 3 個）時選比較快的
+4. **測試集**：選定的模型與對照組各跑一次，結果照實記錄，不再改 prompt、模型或規則
+
+### 部署選項與延遲上限
+- 上限：延遲集暖機後 **p90 ≤ 3.0 秒、最大 ≤ 5.0 秒**（沿用 566c21e「筆電每句 ≤ 3 秒」的標準；比劃者要等完才能選）
+- 各量一次（`lattice_eval.py --lattices docs/lattice_latency_set.json`），記錄網路狀況與時間：
+  - MacBook Air 16GB 本機：qwen3.5:4b、qwen3.5:9b（量之前關掉其他程式、清空記憶體）
+  - Mac mini 32GB：qwen3.8:27b（約 19 GB）
+  - 實驗室 RTX 4000 Ada（cguhpc2）：從筆電經 `ssh -L 11434:localhost:11434 at`（Ollama 仍只聽 127.0.0.1）；量的是筆電端看到的時間
+  - Groq（外部 API）：qwen/qwen3.8-27b（preview，可能下架）、openai/gpt-oss-20b、openai/gpt-oss-120b（production）。
+    **只送延遲集**；API key 只放環境變數（`GROQ_API_KEY`），不進 git。展示時要不要用外部 API（會送出現場比的詞序列）**要先由組內決定並記在本節**
+- 主方案的優先順序：筆電本機（不靠網路）通過準確率與延遲 → 用本機；否則實驗室經 ssh 通道；Groq 只在組內同意後才列入
+- 備案（程式已做）：主方案連不到或逾時 → `--lattice-fallback` 的筆電本機模型 → 還不行或沒有合格候選 → 逐詞確認
+
+### demo 接口（與 UI 線約定；PR #12）
+- `--lattice` 開啟（建議配 `--auto-segment`）；不加時 demo 的畫面、按鍵、手勢、`--log` 事件完全不變
+- 流程：每比完一個詞，前三名直接排進 lattice（不等確認）→ 合掌或 s 送出 → `st.candidates`（最多 3 個 `dict(en, zh, words, ranks)`）、
+  `st.sel` → 「選句子」狀態（`candidates` 不是空的、沒有等待確認的詞）→ 1/2/3 根手指（或 1/2/3 鍵、Enter = 第 1 句）選句；
+  交叉 ✖、搖手、r = 都不對 → 剩下的位置一個一個逐詞確認
+- 手勢判斷不改（`gesture.py` 不動）：選句子時讓 ControlState 進「等待確認」模式，1/2/3／讚／交叉的判斷與門檻都跟確認詞相同
+- `--log` 只在 `--lattice` 時多記 `lattice_add`、`lattice_send`、`choose`、`lattice_reject`
+
+### 已知限制
+- dev 同時用來調 prompt 和選模型，dev 的數字偏樂觀；測試集只跑一次就是為了這點
+- dev 的錯誤來自 WLASL（不同比劃者、不同場景），測試來自 session A（1 人、每詞 5 段），兩邊的錯誤型態不同
+- 只有正確詞序列在 lattice 裡時 LLM 才可能答對；正確詞掉出前三名的情況只能靠退回逐詞確認（再比一次）
+- 候選順序用模型給的；§7.1 檢查程式原本的限制（例如 not 可以在沒有 NO 時加否定）照舊
+
+### 程式（2026-12-17，登記 `80aa5b1` 之後；**還沒建任何 lattice、還沒跑任何模型**）
+- `src/aslcv/lattice.py`：prompt `lattice-v1`、檢查（二分圖匹配 + `sentence.check` + 完整句）、重試一次、評分函式、demo 狀態轉換（offer／choose／reject／next_pending）
+- `src/aslcv/llm_backend.py`：Ollama 與 OpenAI 相容 API（json_schema 不支援時退回 json_object）；API key 只讀環境變數；`is_external()`；Ollama 用完卸載
+- `scripts/lattice_build.py`（dev／test lattice）、`lattice_eval.py`（跑模型 + 指標 + Wilson 區間 + 各序列）、`lattice_score.py`（意思對判分表）、
+  `lattice_latency_set.py`（延遲集）
+  - `lattice_eval.py` 擋兩件事：外部網址只收 docs/ 裡的 lattice；測試集沒加 `--final` 或輸出已存在就拒絕
+- `scripts/demo.py`：`--lattice`、`--lattice-fallback`、`--llm-backend`／`--llm-url`／`--llm-extra`／`--llm-timeout`；選句子的畫面暫用 `draw_lattice()`
+  （PR #12 合併後改用它的句子卡片）。`send()` 多一個 `host` 參數，預設值與原本相同
+- 檢查（Windows 筆電，沒有真資料、模型與攝影機）：
+  - `tests/test_lattice.py` 12 組通過（不需要模型）；`test_sentence`、`test_gesture`、`test_cross`、`test_segment`、`test_speech` 通過；
+    `test_x7_run` 在 Windows 失敗，master 也一樣（Windows 路徑用 `\`，測試預期 `/`），與這條線無關
+  - 用**假資料**（隨機產生的機率檔與 session A 格式的 csv）與**假的 Ollama 伺服器**把 build → eval → score 跑通；兩道拒絕都會觸發
+  - demo 主迴圈：重播模式、假辨識、假 LLM，照劇本按鍵：選句、都不對 → 逐詞確認 → 造句、LLM 連不到 → 逐詞確認，三種的 `--log` 事件都對；
+    **不加 `--lattice`**：同一套按鍵在 master 與這個分支的 `--log` 事件（去掉時間）**逐列相同**
+  - 沒驗證：真的攝影機與手勢（選句子時的 1/2/3、交叉）、真的模型輸出
+- `sentence.py` 與評估集 sha256 未變；評估集沒有被任何模型跑過
+
+### 下一步（伺服器，依登記順序）
+1. `python scripts/lattice_build.py --set dev`（需要 `outputs/final/probs/demo30_transformer_h128.npz`；沒有的話先 `save_probs.py --vocab demo30 --net transformer --hidden 128`）
+2. 看 `nvidia-smi`；`CUDA_VISIBLE_DEVICES=0 nohup ~/local/bin/ollama serve`
+3. `python scripts/lattice_eval.py --lattices outputs/lattice/dev_lattices.jsonl --llm-model qwen3.5:4b --baseline` → `lattice_score.py` 判分
+4. prompt 依登記最多再改 3 版（每版先 commit）→ 定版後 qwen3.5:9b、gpt-oss:20b、qwen3.8:27b 跑 dev
+5. 各部署選項跑延遲集（筆電、Mac mini、ssh 通道；Groq 只送 `docs/lattice_latency_set.json`）
+6. 依規則選模型 → `lattice_build.py --set test` → `lattice_eval.py … --final`（只跑一次）→ 組員判意思 → 結果寫進本節
+
+## 補登記：Windows 筆電（RTX 5060 8GB）與 Groq 的延遲試跑（2026-12-17，使用者要求；登記時間以本節的 commit 時間為準，在跑任何模型之前）
+
+- 背景：使用者要求用同樣的模型、在自己的 Windows 筆電上測試，並試用 Groq 免費 API。這台筆電**沒有 data/、outputs/、模型**，
+  也連不到伺服器，所以登記的 dev（WLASL out-of-fold）與測試（session A）lattice 都建不出來；**登記的準確率指標與決策規則不能在這台跑**
+- 這台筆電：Intel i7-14700HX、16 GB 記憶體、RTX 5060 Laptop 8 GB；Ollama v0.40.23（GitHub 官方 zip，sha256 與 release 標示一致才用；
+  免安裝、不開機自動啟動，要用時才 `ollama serve`、只聽 127.0.0.1，用完關掉）。這不是登記的部署選項（demo 在 Mac 上），只當參考
+- 跑什麼（全部只用 `docs/lattice_latency_set.json`：dev 序列配上人工合成的干擾詞與機率，不來自 outputs/）：
+  1. **延遲**（登記的定義：暖機後含重試，中位數／p90／最大；上限 p90 ≤ 3 秒、最大 ≤ 5 秒）
+     - 筆電 Ollama：qwen3.5:4b、qwen3.5:9b、gpt-oss:20b（約 13 GB，大於 8 GB 顯存，會有一部分在 CPU；記錄 GPU 比例）。
+       qwen3.8:27b 不跑：約 19 GB，大於顯存 8 GB + 可用記憶體約 8 GB
+     - Groq（使用者自己註冊、自己建 API key，放在使用者環境變數 `GROQ_API_KEY`，不進 git、不貼進對話）：qwen/qwen3.8-27b、openai/gpt-oss-20b、
+       openai/gpt-oss-120b。免費方案有每分鐘請求數上限，每個 lattice 之間停 3 秒（不算進延遲）；遇到 429 照實記錄
+     - 設定同登記：temperature 0、seed 0、thinking 關（gpt-oss 用 low）、num_ctx 4096
+  2. **非登記的試跑**：同一份合成 lattice 上的詞@1／詞@3／退回率。**只描述，不套任何決策規則、不依它改 prompt**：
+     合成的干擾詞是隨機抽的，跟真的辨識錯誤（例如 WANT↔WHAT）不同，數字不代表 demo 的情況
+- 照實註明：延遲集的序列就是 dev 集的序列，所以這次看到的輸出都屬於 dev，不碰測試集與評估集
+
+### Groq 延遲試跑結果（2026-12-17 14:33～14:49，依補登記 `5ee75d8`；`outputs/lattice/runs_lattice_latency_set_groq_*.jsonl`、`logs/`）
+
+- 使用者自己註冊 Groq 免費方案、建 API key；key 存在使用者環境變數 `GROQ_API_KEY`，不在 repo 裡。
+  照實註明：使用者把 key 貼進了對話（由 Claude 存進環境變數），已建議測完後在 Groq 撤銷、換新的 key
+- 只送 `docs/lattice_latency_set.json`（人工合成，20 個）。免費方案限制（回應標頭）：每個模型每分鐘 8000 token、每天 100 次請求；
+  每個 lattice 約 1700 token，所以每個 lattice 之間停 18 秒（不算進延遲）
+- 中途發現並修正的問題（都在算任何結果之前修正，第一次的結果保留為 `*_run1_invalid`，不採用）：
+  1. Groq 前面的 Cloudflare 擋 Python 預設 User-Agent（403, error 1010）→ 改送通用 User-Agent（`fcf21fb`）
+  2. Groq 在「模型的 JSON 不合 schema」時回 400（json_validate_failed），程式誤以為不支援 json_schema，之後都改用 json_object
+     → gpt-oss-20b 第一次從第 5 個 lattice 起設定不同；qwen3.8-27b 第一次有 2 個 lattice 撞到 429（每分鐘額度）。
+     修正（`bb69deb`）：json_validate_failed 當成一次不合格的回答；429 等 20 秒重送；延遲不算連線錯誤。兩個模型重跑；gpt-oss-120b 第一次沒有錯誤、格式沒變，採用
+- 網路：這台筆電當天網路不穩（下載 Ollama 中斷一次、一次 SSL 交握失敗），延遲包含這個網路
+
+| Groq 模型（設定） | 延遲中位數 / p90 / 最大（秒） | 通過上限？（p90 ≤ 3、最大 ≤ 5） | 重試 | 退回 | 平均候選數 |
+|---|---|---|---|---|---|
+| qwen/qwen3.8-27b（reasoning none） | 0.95 / 2.14 / 2.48 | **是** | 8 / 20 | 4 / 20 | 1.45 |
+| openai/gpt-oss-20b（reasoning low） | 1.37 / 3.57 / 4.12 | 否（p90） | 4 / 20 | 2 / 20 | 1.70 |
+| openai/gpt-oss-120b（reasoning low） | 1.79 / 3.42 / 3.86 | 否（p90） | 3 / 20 | 0 / 20 | 2.00 |
+
+- **非登記的試跑**（合成 lattice，只描述、不套規則、不依此改 prompt）：詞@3 qwen3.8-27b 6/20、gpt-oss-20b 7/20、gpt-oss-120b 13/20；
+  對照組（每個位置取第一名）2/20。合成 lattice 的正確詞有 40% 不在第一名，而且干擾詞是隨機的，跟真的辨識錯誤不同
+- 看到的問題（只記錄）：
+  - qwen3.8-27b 在 Groq 上**沒有被強制照 schema 輸出**：欄位名稱寫錯（`zh_zh_tw`、`sz_tw`、`g fishing`）或多一個 `note`、少了 `zh_tw`，
+    20 個 lattice 中這種候選出現 11 次；最常見的不合格原因是加了不允許的內容詞（33 次）。Groq 的 json_schema 有 strict 模式可以強制格式，
+    這次沒開；要不要開，等伺服器那一輪之前決定並寫在這裡
+  - Groq 上 temperature 0 也不保證每次一樣：同一個 lattice 的試探請求與正式跑的輸出不同
+  - 免費方案每天每個模型 100 次請求：一句話 1～2 次，demo 與彩排夠用，但不夠跑大量評估
+
+### Windows 筆電本機試跑結果（2026-12-17 15:09～15:26，依補登記 `5ee75d8`；`outputs/lattice/runs_lattice_latency_set_win5060*`、`logs/gpu_clean_4b.csv`）
+
+- **範圍改變（使用者決定，15:17）**：本機只跑 qwen3.5:4b，其他模型用 API。qwen3.5:9b 不在 Groq 的模型清單裡，所以**這次沒測**；
+  gpt-oss:20b 已在 Groq 測過，不在本機跑。已停止 9b 的下載並刪掉下載到一半的檔案（5.3 GB）；本機只留 qwen3.5:4b（3.3 GB）
+- qwen3.5:4b 全部在 GPU（`/api/ps` GPU 比例 1.0；載入 33/33 層）。插電、電源計畫「平衡」；跑的時候顯卡時脈中位數 2490 MHz、功耗 79 W
+
+| 輪次 | 網址 | 延遲中位數 / p90 / 最大（秒） | 通過上限？ | 說明 |
+|---|---|---|---|---|
+| 第一輪 15:09 | localhost | 10.37 / 21.43 / 35.90（暖機逾時 1 次） | — | **異常，不採用**：每次呼叫只產生約 110 token 卻要 7～9 秒（約 13 token/秒）；之後單獨測速 92 token/秒。確切原因查不出來，推測是先前被停掉的下載還在 Ollama 裡跑 |
+| clean a、b 15:20 | localhost | 3.50 / 6.93 / 7.14；3.47 / 6.89 / 7.03 | 否 | Ollama 端每次只花 1.2～1.5 秒，客戶端多了約 2 秒 |
+| ipv4 a、b 15:24 | 127.0.0.1 | **1.43 / 2.78 / 2.98；1.43 / 2.80 / 3.04** | **是** | 採用 |
+
+- **找到的問題（程式已修）**：Windows 上連 `localhost` 會先試 IPv6 `::1`，Ollama 只聽 `127.0.0.1`，Windows 對被拒絕的連線會重試，每次多約 2 秒。
+  `llm_backend.py` 的 Ollama 預設網址改成 `http://127.0.0.1:11434`（demo `--lattice` 的退回造句也改）。Mac 上被拒絕會立刻改走 IPv4，demo 不受影響
+  （`sentence.py` 鎖定，它的預設 `localhost` 沒改）
+- 重試：會讓延遲加倍（一次約 1.3 秒，重試的 lattice 約 2.8 秒），20 個中有 5～6 個重試，p90 就是重試的那些
+- **非登記的試跑**（合成 lattice，只描述）：詞@3 7/20、詞@1 4/20、退回 1～2/20（四輪的候選內容相同，temperature 0 在本機可重現），對照組 2/20
+- 用完：模型卸載（keep_alive 0）、`ollama serve` 關掉；Ollama 是免安裝版（`C:\Users\ting5\ollama`），沒有開機自動啟動
+
+### 兩邊合起來（延遲集，暖機後，含重試）
+
+| 部署 | 模型 | 中位數 / p90 / 最大（秒） | 通過延遲上限？ |
+|---|---|---|---|
+| Windows 筆電 RTX 5060（本機，127.0.0.1） | qwen3.5:4b | 1.43 / 2.78 / 2.98 | 是 |
+| Groq | qwen/qwen3.8-27b | 0.95 / 2.14 / 2.48 | 是 |
+| Groq | openai/gpt-oss-20b | 1.37 / 3.57 / 4.12 | 否（p90） |
+| Groq | openai/gpt-oss-120b | 1.79 / 3.42 / 3.86 | 否（p90） |
+
+- 這些只是延遲，**不是登記的選模型依據**：登記的 dev 準確率（WLASL out-of-fold）要在伺服器建 lattice 才能算；MacBook Air 與 Mac mini 也還沒量
+- 還沒測：qwen3.5:9b（不在 Groq，本機依使用者決定不跑）
+
+## 補登記：lattice 提早送出與等待時畫面不凍結（2026-12-18，使用者決定；在改程式、量任何新數字之前）
+
+- 背景：現在 `--lattice` 要等合掌或 `s` 才呼叫 LLM，而且是在畫面主迴圈裡直接呼叫，等待的 1～3 秒鏡頭畫面整個停住。
+  延遲試跑（上面兩節）顯示：gpt-oss-120b 一次呼叫約 1.7 秒，一次就有合格候選的 17 題全部 ≤ 2.44 秒，p90 超過 3 秒是因為 3 題要重問
+- **只改 `--lattice` 模式**；不加 `--lattice` 時，畫面、按鍵、手勢、`--log` 事件都跟原本一樣（一般模式的造句仍在主迴圈呼叫，不改）
+- 做法：
+  1. **背景呼叫**：LLM 在背景執行緒呼叫，主迴圈照常讀鏡頭、畫畫面；等待時畫面顯示「造句中」與已等的秒數。同時最多一個請求在跑；
+     結果以「送進去的 lattice 內容」為鍵，lattice 變了，舊結果就不用（請求沒辦法中途取消，只是丟掉結果）
+  2. **提早送出**（預設開，`--no-prefetch` 關）：每排進一個詞（`lattice_add`），就在背景把目前的 lattice 送出。
+     比劃者合掌或按 `s` 時，同一個 lattice 的結果已經回來 → 立刻顯示候選；還在算 → 等它；lattice 已經變了 → 用新的 lattice 再送
+  3. 等待時又比了新的詞或刪掉一個詞 → 改等新的 lattice（不會用舊的候選）；等待時再按 `s`／合掌不重複送出；`c` 清空照常
+  4. 退回逐詞確認後，最後的造句（`make_sentence_v2`）在 lattice 模式也改成背景呼叫（畫面不凍結）；等待時不開始錄新的詞
+- 成本與副作用（照實寫）：提早送出時，比一句 N 個詞最多送 N 次（原本 1 次，若比劃者改詞再加）。
+  本機 Ollama 只是多用 GPU；**Groq 免費方案每個模型每天 100 次請求會用得更快**；比劃時 GPU 同時跑 LLM，可能讓 MediaPipe 掉幀（只描述，筆電上看）
+- 指標：**不改登記的延遲上限與選模型規則**（仍用 `lattice_eval.py` 量的每次呼叫延遲，p90 ≤ 3 秒、最大 ≤ 5 秒）。
+  新增**描述用**的「使用者實際等待」：從合掌／`s` 到候選出現的秒數，記在 `--log` 的 `lattice_send`／`lattice_reject` 事件（`wait=…s`，以及結果是不是提早送出時已經算好的 `ready=1/0`）；
+  不用它選模型，也不用它判斷 120b 是否通過
+- 預期（看結果之前寫）：最後一個詞放下要 0.6 秒才結束（`segment.py` END_S），再舉起雙手合掌並穩定 0.5 秒（`gesture.py` HOLD_S），
+  所以合掌觸發時，提早送出的請求通常已經跑了 1 秒以上。一次就有合格候選的情況，使用者等待預期大多在 1 秒以內；要重問的情況仍要多等約一次呼叫
+
+### 程式與功能測試（2026-12-18，依上面的補登記）
+
+- `lattice.Prefetcher`：背景執行緒呼叫 LLM；同時最多一個請求，跑的時候又要新的 → 只記最新的一個，跑完再送（中間的不送）；
+  結果以 lattice 內容為鍵；後端連不到換下一個，有回應但沒有合格候選不換；背景出錯回傳空的候選（不會讓畫面一直等）
+- `demo.py --lattice`：送出只登記「開始等」，每幀 `poll()` 檢查結果；等待時顯示 `making sentences... N.Ns`；`--no-prefetch` 關掉提早送出。
+  `--log` 的 `lattice_send`／`lattice_reject` 多記 `wait=`（合掌／s 到候選出現的秒數）、`ready=`（按下時是否已算好）、`head=`（請求比按下早開始幾秒）；新事件 `lattice_prefetch`、`lattice_cancel`
+- **補登記之外加的一項（功能測試時發現，照實記錄）**：demo 開始時在背景把 Ollama 模型載入並保留 30 分鐘（`Backend.warm()`），離開時卸載。
+  原因：Ollama 閒置 5 分鐘會卸載模型，第一次造句要多等載入（實測 warm 一次 5.8 秒，筆電用電池時）；雲端後端不做事。離開時卸載也符合共用伺服器「用完卸載」的規則
+- 單元測試 `tests/test_lattice.py` 16 組通過（新增：一次一個且最新的優先、後端換手與錯誤不卡住、warm／unload），連跑 5 次沒有不穩定；
+  其餘 test_sentence、test_gesture、test_cross、test_segment、test_speech 通過
+- 不加 `--lattice`：同一組按鍵在改之前（`29636fb`）與改之後的 `--log` 事件完全相同（7 個事件）
+- 實際跑 demo（重播模式、假辨識、本機 Ollama qwen3.5:4b，按鍵由程式送；**筆電當時用電池**）：
+
+| 情境 | 結果 |
+|---|---|
+| 提早送出，最後一個詞後 9 秒才送出 | `wait=0.00s ready=1`：候選立刻出現 |
+| 關掉提早送出（`--no-prefetch`），詞後 2 秒送出 | `wait=4.58s`，等待期間畫面照常更新（畫了 45 張，原本會停住） |
+| 送出後 0.3 秒又比一個詞 | 改等 3 個詞的 lattice，候選用到新加的 TELL；`wait=7.28s`，畫面照常更新（70 張） |
+
+- **發現：筆電用電池時 LLM 慢約 3 倍**。同一個 qwen3.5:4b、模型全部在 GPU：插電（12/17）每秒 92 token、一次呼叫約 1.3 秒；
+  用電池（12/18，電量 81%，電源計畫「平衡」）顯示卡時脈 240～1470 MHz、功耗 19～44 W，每秒 31 token、一次呼叫約 4 秒。
+  **上台用本機模型一定要插電**。用電池時每次呼叫比每個詞的間隔（約 2 秒）還久，提早送出的請求會排隊，等待時間縮短得有限
+- 已知限制：第一個詞排進去時也會提早送出（1 個詞的 lattice），這個結果多半用不到；用電池這種慢的情況下會擋住後面 2 個詞的請求。
+  插電時一次呼叫（約 1.3 秒）比比一個詞（約 2 秒）快，預期不會擋到；要不要改成 2 個詞以上才送，等插電實測後再決定
+- 這些都是功能測試，不是登記的延遲量測；登記的延遲上限與選模型規則不變
+
+### 使用者決定：lattice 用 v1、前三名（2026-12-18，在建任何真實 lattice 之前）
+
+- 時程圖第 ⑧ 項曾寫「v2 前 5 名 + LLM 造句」，與登記（前三名、v1 的 out-of-fold 機率）不一致；使用者決定**維持登記：v1、前三名**
+- 所以 dev lattice 照原登記用 `outputs/final/probs/demo30_*`（v1 部署大小，seed 0 的 5 折 out-of-fold），測試集用 webcam session A 的 v1 辨識結果；程式與登記都不改
+- demo 若之後改用 v2（依「MS-ASL 資料擴充」的登記，要先做 v2 webcam 驗證），lattice 的 dev 結果不一定適用，要另外登記重做
+## lattice dev 執行紀錄（2026-12-18，cguhpc2 自架 session；分支 `claude/lattice-llm-candidates`）
+
+### 前置
+- 14:11 `tests/test_lattice.py` 16 組通過；`docs/llm_eval_set.csv` sha256 `ca7ce059…` 不變，`sentence.py` 自 `82ec50d` 起沒改
+- **程式修正（建 lattice 之前）**：`lattice_build.py` 第一次執行失敗——`save_probs.py` 把 `video_id` 存成 object 陣列，`allow_pickle=False` 讀不到。
+  改成只有 `video_id` 這一欄用 `allow_pickle=True` 讀（伺服器自己產生的檔案），commit `9eacc74`（14:12:00）；Windows 寫程式時沒有真資料，所以沒測到
+- 14:12:06 `python scripts/lattice_build.py --set dev` → `outputs/lattice/dev_lattices.jsonl`，100 個（20 序列 × 5，seed 0）
+  - **覆蓋率 75/100**（Wilson 95% 66～82%）：正確詞序列每個位置都在前三名，= LLM 能答對的上限
+  - 每個位置都是第 1 名正確（= 對照組詞@1 的上限）：53/100（43～62%）
+  - 255 個位置中正確詞排名：第 1 名 195（76.5%）、第 2 名 29（11.4%）、第 3 名 5（2.0%）、不在前三名 26（10.2%）
+- GPU 0（RTX 4000 Ada 20 GB）空著（GPU 1 有別的服務）；`CUDA_VISIBLE_DEVICES=0 nohup ~/local/bin/ollama serve`，**Ollama 0.34.4**，只聽 127.0.0.1
+- 14:12～14:16 pull qwen3.5:9b（6.6 GB）、gpt-oss:20b（13 GB）；qwen3.5:4b、qwen3.8:27b 原本就有
+
+- 照實註明：上一節「使用者決定：v1、前三名」的 commit（`7d39ba7`）是 14:15:16，dev lattice 是 14:12:06 建的，所以那節標題的「在建任何真實 lattice 之前」以 commit 時間看不成立；
+  但建 lattice 用的就是 v1、前三名（與登記相同），內容沒有差別
+
+### 對照組的定義（看任何模型結果之前補寫）
+- 登記的對照組 =「每個位置取第一名 → `make_sentence_v2`（demo 現在的設定）」。詞@1 跟模型無關；意思@1 取決於造句的模型，登記沒寫是哪一個
+- 定為：**決策規則 2 用 qwen3.5:4b 的對照組**（demo 現在預設的模型，S2），也就是 prompt 定版那一輪 `--baseline` 的結果；
+  其他模型也加 `--baseline`，它們自己的對照組只列出、不用於規則
+- 各模型的輸出：`outputs/lattice/runs_dev_lattices_<tag>.jsonl`；qwen3.5:4b 的 tag 是 prompt 版本（v1～v4），其他模型是 `<模型>_<定版>`
+
+### prompt 定版（只用 qwen3.5:4b、只看 dev）
+
+- **v1 第一次（14:19～14:38，中斷，不採用）**：`lattice_eval.py … --baseline --tag v1`。發現兩件事：
+  1. 對照組（`make_sentence_v2`，num_ctx 2048）和 lattice（num_ctx 4096）交錯呼叫，**Ollama 每次都重新載入模型**，每個 lattice 多約 6 秒
+     （Ollama 記錄：lattice 那次呼叫本身約 1.3 秒，每秒 85～90 token）。改成對照組在所有 lattice 之後才跑（`1bc93d1`；輸出不受影響）
+  2. 跑到第 71 個時被 Claude Code 背景工作的 20 分鐘上限停掉；程式最後才寫檔，**沒有留下輸出**。看過的只有進度行（候選數、命中、秒數）
+- **v1（14:38～14:42，`1bc93d1`）**：GPU 比例 1.0（2.91 GB）。詞@1 53/100、**詞@3 57/100**、退回 4/100、重試 14；對照組詞@1 53/100；
+  延遲中位數 1.42、p90 2.58、最大 3.06 秒（伺服器，只描述）
+  - 覆蓋到卻沒答對 18 個。主要原因：(a) 模型每次都給 3 個候選，但很多被檢查擋掉（沒疑問詞卻寫成問句 28 次、照抄 11 次、
+    英文用了沒選的詞 6+5+3 次），最後只剩 1 個候選的 31 次；(b) 挑了機率高但說不通的組合（WANT + NO → I want no.，PIZZA 0.19 沒選）；
+    (c) 同一個詞出現在好幾個位置時（WHAT／WANT），glosses 給成 3 個詞配 2 個位置，兩次都退回
+- **v2（看過 v1 結果後改；在跑之前 commit）**：`PROMPT_VERSION = "lattice-v2"`，只改規則 1、2 與候選數：
+  - 「Give up to 3」→「Give 3 candidates」
+  - 規則 1 加「glosses 的數目要等於編號的行數」（針對 c）
+  - 規則 2 改成明確的組法：候選 1 = 每個位置的第一名，說不通（例：\"I read red.\"）才在能修正的位置換第二名；
+    候選 2、3 = 把一兩個「第一名沒把握」（機率低或跟第二名接近）的位置換成第二或第三名；每個候選都要說得通（針對 a、b）
+  - 新加的文字沒有 30 詞詞表裡的詞（一開始寫的例子 \"I want no.\" 用到 WANT、NO，而且來自 dev，commit 前改成 READ／RED）；兩個例句不變
+  - 對照組不跑（與 prompt 無關，用 v1 那一輪的）
+- **v2（14:43～14:46，`9a13793`）**：詞@1 55/100、**詞@3 60/100**、退回 5/100、重試 14；延遲中位數 1.45、p90 2.71、最大 3.15 秒
+  - 覆蓋到卻沒答對 15 個。其中 7 次模型**寫出了正確的詞組合，但被檢查擋掉**：沒疑問詞卻寫成是非問句（Do you want a computer?、Does your mother work?）、
+    glosses 有 DOG 英文卻沒有 dog（What do you eat?）、No one likes apples. 等；其餘是說不通的組合（I want a man.、What do you work?）
+- **v3（看過 v2 結果後改；在跑之前 commit）**：`lattice-v3`，只改規則 3、4：
+  - 規則 3 加「每個候選自己檢查：glosses 裡的每個詞都出現在英文裡，英文沒有清單上其他（沒選）的詞」
+  - 規則 4 加「是非問句（Do you ...? / Does she ...?）也不行」
+  - 新加的文字沒有詞表裡的詞（除了規則 4 原本就列的疑問詞）
+- **v3（14:46～14:49，`cfabbc4`）**：詞@1 59/100、**詞@3 64/100**、退回 3/100、重試 10；延遲中位數 1.41、p90 1.68、最大 3.15 秒
+  - 覆蓋到卻沒答對 11 個：被檢查擋掉的正確組合剩 2 個 lattice（What does the man want to drink? 多加了 what；No one likes apples.）；
+    其餘多半是「第一名的組合說不通卻照選」（I want no.、I want a man.、I want before.），正確詞在第二名
+- **v4（最後一版，看過 v3 結果後改；在跑之前 commit）**：`lattice-v4`，規則不變，只加第三個例句：
+  第一名的組合說不通（COOK + SHOE），候選 1 改用第二名（I cook soup.）。例句的詞 COOK、BOOK、LOOK、SHOE、SOUP、SHE 都不在 30 詞詞表、
+  dev 集、評估集、測試集裡（單元測試 `test_prompt_examples_do_not_overlap_sets` 通過）。依登記，這是 v1 之後的第 3 版，之後不再改
+- **v4（14:50～14:52，`ce5810a`）**：詞@1 54/100、**詞@3 59/100**、退回 3/100、重試 7；延遲中位數 1.42、p90 1.58、最大 3.16 秒
+
+| prompt | 詞@1 | 詞@3 | 退回 | 重試 | 延遲中位數 / p90 / 最大（秒） |
+|---|---|---|---|---|---|
+| v1 | 53 | 57 | 4 | 14 | 1.42 / 2.58 / 3.06 |
+| v2 | 55 | 60 | 5 | 14 | 1.45 / 2.71 / 3.15 |
+| **v3** | **59** | **64** | 3 | 10 | 1.41 / 1.68 / 3.15 |
+| v4 | 54 | 59 | 3 | 7 | 1.42 / 1.58 / 3.16 |
+
+（qwen3.5:4b，dev 100 個 lattice；覆蓋率 75、對照組詞@1 53。v1→v3 多 7 個 lattice，100 個、同序列 5 次抽樣相關，這個樣本量無法確定差距是真的）
+- **定版 = v3**（dev 詞@3 最高，依登記規則 1）。`src/aslcv/lattice.py` 改回 `cfabbc4` 的內容（`PROMPT_VERSION = "lattice-v3"`）；v4 的文字留在 `ce5810a`
+
+### 所有模型跑 dev（定版 v3，`d0d30cd`；2026-12-18 14:53～15:51，`lattice_eval.py --lattices outputs/lattice/dev_lattices.jsonl --llm-model <模型> --baseline --tag <模型>_v3`）
+
+- 每個模型開始前檢查 GPU 0（都是 2 MiB，沒人用）；依序 qwen3.5:4b → qwen3.5:9b → gpt-oss:20b（`--llm-think low`）→ qwen3.8:27b；每個跑完自動卸載（keep_alive 0）
+- `/api/ps` GPU 比例：qwen3.5:4b 2.91 GB **1.0**、qwen3.5:9b 5.21 GB **1.0**、gpt-oss:20b 11.86 GB **1.0**、qwen3.8:27b 16.09 GB **1.0**（全部在 GPU）
+- gpt-oss 的 `think: "low"`：Ollama 0.34.4 接受、沒有錯誤；暖機 27.65 秒
+- 重現性：qwen3.5:4b 用同一 prompt 重跑，候選與 v3 那一輪 **100/100 相同**，對照組與 v1 那一輪 100/100 相同（temperature 0 可重現）
+- 對照組（`make_sentence_v2`）的 gpt-oss：它關不掉 thinking，對照組每句 12～20 秒，100 句約 21 分鐘；17 句重試後仍沒過檢查（demo 會顯示詞序列）。
+  各模型對照組沒過檢查的：4b 12、9b 7、27b 2、gpt-oss 17（都算意思錯）
+- 意思對：Claude 依 9/28 原則判（只照抄 → 錯；主詞換人、否定消失、沒主詞的陳述句寫成命令句 → 錯；冠詞、所有格、單複數、時態不改變意思 → 對），
+  每格寫理由：`docs/lattice_judge_dev_<模型>_v3.csv`（只有詞序列與模型的句子）。和期望答案完全相同的自動判對；人工判的：4b 21、9b 16、gpt-oss 33、27b 4 列
+
+| 模型（dev，100 個 lattice） | 覆蓋率 | 詞@1 | **詞@3** | 意思@1 | **意思@3** | 退回 | 該模型對照組 詞@1 / 意思@1 | 伺服器延遲 中位數 / p90 / 最大（秒，只描述） | 20 序列中 詞@3 比對照組詞@1 多／少 |
+|---|---|---|---|---|---|---|---|---|---|
+| qwen3.5:4b | 75（66～82） | 59（49～68） | **64（54～73）** | 52（42～62） | **56（46～65）** | 3（1～8） | 53 / 53 | 1.42 / 1.70 / 3.15 | 9 / 1 |
+| qwen3.5:9b | 75 | 56（46～65） | **64（54～73）** | 52（42～62） | **60（50～69）** | 3（1～8） | 53 / 53 | 2.34 / 3.81 / 4.87 | 9 / 1 |
+| gpt-oss:20b（low） | 75 | 64（54～73） | **69（59～77）** | 54（44～63） | **59（49～68）** | 2（1～7） | 53 / 48 | 10.29 / 20.80 / 40.79 | 12 / 1 |
+| qwen3.8:27b | 75 | 61（51～70） | **70（60～78）** | 61（51～70） | **70（60～78）** | 1（0～5） | 53 / 53 | 2.84 / 3.19 / 5.56 | 10 / 0 |
+
+（數字 = 100 個中的個數 = 百分比；括號是 Wilson 95% 區間，把 100 個當獨立，但同一序列的 5 次抽樣相關，實際區間更寬。
+**決策用的對照組 = qwen3.5:4b：詞@1 53、意思@1 53**（看結果之前定的，見「對照組的定義」）。伺服器延遲是 RTX 4000 Ada 上 dev lattice 的時間，**不是登記的延遲上限依據**）
+
+### 依登記的規則（不另訂規則）
+
+- **規則 2（要不要推薦 lattice 模式）**：門檻 = 詞@3 ≥ 53 + 10 = **63** 且 意思@3 ≥ 53 + 10 = **63**
+  - qwen3.8:27b：70 / 70 → **兩個條件都成立**
+  - qwen3.5:4b 64 / **56**、qwen3.5:9b 64 / **60**、gpt-oss:20b 69 / **59** → 詞@3 成立、**意思@3 不成立**
+  - 規則寫的是「選定的模型」，所以結論依部署選項而定：**選到 qwen3.8:27b 的部署 → 推薦；選到 qwen3.5:4b／9b 或 gpt-oss 的部署 → 不推薦，`--lattice` 只當選項**
+  - 4b、9b、gpt-oss 詞@3 夠、意思@3 不夠的原因：詞選對了，但句子把主詞或對象換掉（What dog do you want?、I work for my mother.）或寫成命令句（Yes, go to school.）
+- **規則 3（每個部署選項選模型）**：延遲上限以延遲集（`docs/lattice_latency_set.json`）為準，p90 ≤ 3 秒、最大 ≤ 5 秒
+
+| 部署選項 | 跑得動的模型 | 延遲集 | 依規則 |
+|---|---|---|---|
+| MacBook Air 16GB 本機 | qwen3.5:4b、qwen3.5:9b | **待量** | 兩者 dev 詞@3 同為 64（差 0 ≤ 3）→ 兩個都通過的話選比較快的；**沒量之前不選**。不論選哪個，規則 2 都不成立 → 不推薦 lattice |
+| Mac mini 32GB | qwen3.8:27b | **待量** | 通過的話 → qwen3.8:27b，規則 2 成立 → 推薦 |
+| 實驗室 RTX 4000 Ada（筆電經 ssh） | 四個都可以 | **待量**（要從筆電端量） | 依 dev 詞@3：27b 70、gpt-oss 69（差 1 ≤ 3，選快的；伺服器上 27b 快很多）、4b／9b 64。27b 通過的話 → qwen3.8:27b → 推薦 |
+| Groq（要先由組內同意） | 已量：qwen/qwen3.8-27b 通過（0.95 / 2.14 / 2.48）；gpt-oss-20b、gpt-oss-120b 不通過（p90） | 已量 | 通過的只有 qwen3.8-27b → **qwen/qwen3.8-27b**，規則 2 依本機 qwen3.8:27b 的 dev 成立 → 推薦；但 Groq 版本沒有（也不能）跑 dev，見限制 |
+| （參考）Windows RTX 5060 本機 | qwen3.5:4b（已量通過 1.43 / 2.78 / 2.98）；9b 沒量 | 部分 | 不是登記的部署選項；4b → 規則 2 不成立 |
+
+### 限制（照實寫）
+- **dev 同時用來調 prompt（只用 qwen3.5:4b，v1～v4 看了 4 次）與選模型，數字偏樂觀**；真正的數字要看測試集（session A，只跑一次）
+- 只有 100 個 lattice、20 個序列，每序列 5 次抽樣相關：
+  - 27b 與 gpt-oss（70 vs 69）、4b 與 9b（64 vs 64）的差距**這個樣本量無法判斷**
+  - 27b 意思@3 70 與 4b 56 差 14 個，區間（60～78 vs 46～65）有重疊，方向一致但不能說很確定
+- prompt 是用 qwen3.5:4b 調的，對其他模型不一定是最好的；這是登記的做法
+- 意思對由 Claude 判（dev 依登記可以）；判分標準與 9/28 相同，但只有一個判分者
+- Groq 的 qwen3.8-27b 不一定和本機 Ollama 的 qwen3.8:27b（Q4 量化）輸出一樣，而且 Groq 上它沒有被強制照 schema 輸出（12/17 試跑看到欄位名稱寫錯）；
+  依資料規則 dev lattice 不能送 Groq，所以 Groq 版本的準確率**無法在 dev 驗證**
+- 伺服器延遲只描述：gpt-oss:20b 在這張卡上中位數 10 秒，連對照組都要 5.6 秒，現場用不了；27b 伺服器上 p90 3.19 秒，經 ssh 從筆電量可能更慢
+- 中途偏離與修正：`lattice_build.py` 的 `video_id` 讀取（`9eacc74`）、對照組交錯造成重新載入（`1bc93d1`）、v1 第一次被時間上限停掉（沒有輸出），都在上面記了
+- 合併 commit `24b80f9` 的訊息是 git 預設的英文（已推送，不改寫歷史）
+
+### 收尾
+- 15:51 所有模型都已卸載（`/api/ps` 空的）；`ollama serve` 已關（GPU 0 回到 2 MiB）
+- 單元測試 `tests/test_lattice.py` 16 組通過（定版 v3）；`sentence.py`、評估集沒改、沒跑；session B、測試集沒碰
+
+### 還沒做
+1. MacBook Air（qwen3.5:4b、9b）、Mac mini（qwen3.8:27b）、筆電經 ssh 到實驗室的延遲集
+2. 測試集：要等使用者看過 dev 結果並明確同意，才 `lattice_build.py --set test` 與 `lattice_eval.py … --final`（選定的模型與對照組各一次）；意思對由組員判
+3. Groq 要不要用（會送出現場比的詞序列）由組內決定
+
+### 伺服器本機的延遲集（2026-12-19，只描述、不是登記的延遲量測；在量之前寫）
+- 目的：登記的「實驗室」選項要從筆電經 ssh 量（筆電端看到的時間）。伺服器本機量到的是**下限**（少了網路與 ssh）：
+  如果本機的 p90 就超過 3 秒，這個選項不可能通過；本機通過則**不代表**經 ssh 也通過
+- 量：qwen3.5:4b、qwen3.5:9b、qwen3.8:27b（gpt-oss:20b 在 dev 上中位數就 10 秒，不量），`lattice_eval.py --lattices docs/lattice_latency_set.json --tag server_<模型>`，定版 v3
+- 不用這個結果選模型；選模型仍等筆電經 ssh、Mac mini、MacBook Air 的延遲集
+- **結果（14:50～14:53，`355019d`；Ollama 0.34.4，GPU 比例都是 1.0；跑完卸載、`ollama serve` 已關）**：
+
+| 模型（伺服器本機，延遲集 20 個，暖機後含重試） | 中位數 / p90 / 最大（秒） | 本機就超過上限？ |
+|---|---|---|
+| qwen3.5:4b | 1.44 / 2.80 / 3.25 | 否（經 ssh 要再量） |
+| qwen3.5:9b | 3.26 / **4.55** / **5.19** | **是**（p90、最大都超過） |
+| qwen3.8:27b | 2.91 / **3.25** / 3.34 | **是**（p90 超過 3.0） |
+
+  - 依上面事先寫的推論：**實驗室選項下，qwen3.8:27b、qwen3.5:9b 不可能通過延遲上限**（經 ssh 只會更慢）；gpt-oss:20b 也不可能（dev 中位數 10 秒）。
+    實驗室選項剩 qwen3.5:4b 待經 ssh 確認；4b 依規則 2 不推薦 lattice
+  - 合成 lattice 上的詞@3（4b 7/20、9b 5/20、27b 8/20）只描述，干擾詞是隨機的，不代表 demo
+- 所以 qwen3.8:27b 還可能通過延遲上限的只剩 **Mac mini 32GB（待量）** 與 **Groq（已量通過，要組內同意）**
+
+### 筆電端還要量的延遲集（指令；筆電要先有這個分支的 `src/`、`scripts/`、`docs/`）
+- MacBook Air（插電、關掉其他程式）：
+  `python scripts/lattice_eval.py --lattices docs/lattice_latency_set.json --llm-model qwen3.5:4b --tag air_qwen3.5-4b`，9b 同樣（`--tag air_qwen3.5-9b`）
+- Mac mini：`python scripts/lattice_eval.py --lattices docs/lattice_latency_set.json --llm-model qwen3.8:27b --tag mini_qwen3.8-27b`
+- 實驗室經 ssh（伺服器先 `CUDA_VISIBLE_DEVICES=0 nohup ~/local/bin/ollama serve`；用 11435 避免和筆電本機 Ollama 衝突）：
+  筆電 `ssh -N -L 11435:localhost:11434 at`，另一個終端機
+  `python scripts/lattice_eval.py --lattices docs/lattice_latency_set.json --llm-model qwen3.5:4b --llm-url http://localhost:11435 --tag ssh_qwen3.5-4b`
+- 量完把 `outputs/lattice/runs_lattice_latency_set_*.jsonl` rsync 回伺服器（只有合成 lattice 的結果）
+
+## 補登記：gpt-oss:120b 加入 dev 比較（只當參考）（2026-12-19，使用者決定；登記時間以本節的 commit 時間為準，在下載與跑 120b 之前）
+
+- 背景：Groq 選項依規則 3 只有 qwen/qwen3.8-27b 通過延遲上限；gpt-oss-120b 在 Groq 的 p90 3.42 秒（3 題重問造成）不通過，而且依資料規則 dev lattice 不能送 Groq，
+  所以 120b 一直沒有 dev 準確率。12/17 合成 lattice 的試跑（只描述）120b 詞@3 13/20、27b 6/20，使用者想知道 120b 在真實 dev 上的表現
+- **照實註明：這是看過其他四個模型的 dev 結果、看過 Groq 延遲之後才加的**
+- 做法：在伺服器本機（cguhpc2，RTX 4000 Ada 20 GB + 系統記憶體 188 GB）用 Ollama 跑 `gpt-oss:120b`（約 65 GB，GPU 放不下，一部分在 CPU，記錄 GPU 比例），
+  資料不離開伺服器。設定同其他模型：定版 prompt v3、temperature 0、seed 0、`--llm-think low`、num_ctx 4096；不跑對照組（決策用的對照組是 qwen3.5:4b，已有）
+  - `lattice_eval.py --lattices outputs/lattice/dev_lattices.jsonl --llm-model gpt-oss:120b --llm-think low --tag gpt-oss-120b_v3`
+  - 意思對由 Claude 依同一套原則判（`docs/lattice_judge_dev_gpt-oss-120b_v3.csv`）
+- **延遲標準不變（p90 ≤ 3 秒、最大 ≤ 5 秒）**：120b 在 Groq 不通過，所以依規則 3 **不能被選**；它的 dev 結果**只當參考**，不改變任何部署選項的選擇與規則 2 的結論。
+  伺服器上的延遲（CPU 參與，會很慢）不代表任何部署選項
+- 限制：伺服器的 Ollama 版本（Q4 量化）與 Groq 上的 openai/gpt-oss-120b 不一定輸出相同，dev 結果只是 Groq 版本的近似；
+  Groq 免費方案每個模型每天 100 次請求，提早送出會讓每句送多次
+- 使用者另外要在筆電上用 Groq 的 120b 實際試 demo：那是使用者自己的試用（會把現場比的詞序列送到 Groq），不是登記的量測，不記成結果；正式上台用不用外部 API 仍要組內決定
+- **結果（2026-12-19 15:17～15:57，`d818ca8`；`outputs/lattice/runs_dev_lattices_gpt-oss-120b_v3.jsonl`）**：pull 15:04～15:17（65 GB）；`/api/ps` 61.52 GB、**GPU 比例 0.288**（其餘在 CPU）；
+  `think: "low"` 接受；跑完卸載、`ollama serve` 已關。意思對由 Claude 判（`docs/lattice_judge_dev_gpt-oss-120b_v3.csv`；人工判 15 列，
+  新判的 2 句：No, I like apple. → 錯（否定消失）；What do you want, dog? → 對（想要的仍是狗，不自然））
+
+| 模型（dev 100 個，定版 v3） | 詞@1 | 詞@3 | 意思@1 | 意思@3 | 退回 | 重試 | 伺服器延遲 中位數 / p90 / 最大（秒，CPU 參與，只描述） |
+|---|---|---|---|---|---|---|---|
+| gpt-oss:120b（參考） | 65（55～74） | **71（61～79）** | 64（54～73） | **69（59～77）** | 0 | 0 | 22.48 / 33.76 / 51.00 |
+| qwen3.8:27b（比較用，12/18） | 61（51～70） | 70（60～78） | 61（51～70） | 70（60～78） | 1 | 2 | 2.84 / 3.19 / 5.56 |
+
+  - 120b 與 27b 的差距（詞@3 71 vs 70、意思@3 69 vs 70）**這個樣本量無法判斷**；120b 沒有退回、沒有重試
+  - 依補登記：延遲標準不變，120b 在 Groq 的 p90 3.42 秒不通過 → **不能被選，結論不變**（規則 2、3 的結果同 12/18）
+  - 伺服器版本（Ollama，量化）不一定等於 Groq 的 openai/gpt-oss-120b；Groq 上 120b 的 3 題重問（12/17，合成 lattice）在這裡的 dev 上沒有出現
+
 ## X7 收尾：停在現有記錄（偏離登記；2026-12-19，使用者決定）
 
 - **決定**：X7 不再補錄，停在現有記錄。原因：期末時間不足，筆電鏡頭的時間改給 v2-2000 webcam 驗證（12/24 繳交）
