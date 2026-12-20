@@ -3,6 +3,11 @@
   python scripts/webcam_record.py --signer chuyi --session A --reps 5
   python scripts/webcam_record.py --signer chuyi --session A --words want pizza --reps 2   # 只錄指定詞
   python scripts/webcam_record.py --self-check      # 安裝後檢查（攝影機、MediaPipe、視窗、模型）
+  python scripts/webcam_record.py --model-set v2 --signer chuyi --session v2final --words bedroom --reps 3 --practice-first
+      # v2 驗證（通常由 scripts/v2_verify_run.py 呼叫）：參考影片用 data/reference_v2、同一個詞連續錄 --reps 次、不打亂、不寫 order.csv；
+      # --practice-first：第 1 次之前先練習（不錄，Enter 結束）；--edge-check：預覽畫出邊界、手碰到邊緣就提示、每段存檔後顯示手貼邊的幀比例；
+      # --show-pred：每段存檔後顯示 v2 前 5 名（用預覽的關鍵點，只供練習 session 確認工具；最終 session 不用）
+不加 --model-set（= v1）時，行為與 v2 功能加入前完全相同。
 session 名稱：A = 驗證（選模型、換詞、必要時微調）；B 與其他組員 = 最終測試（見 STATUS.md）。
 
 順序：5 輪（--reps），每輪把 30 詞打亂一次；順序依 signer + session 固定並存成 order.csv，中斷後照同一順序接著錄。
@@ -36,8 +41,9 @@ MIN_SECONDS, MIN_HAND = 1.0, 0.20
 WIN = "webcam_record"
 
 
-def self_check(camera, width, height, window=True):
-    """安裝後的自我檢查：套件、模型檔、參考影片、攝影機、MediaPipe、視窗、部署模型推論。全部通過回傳 True。"""
+def self_check(camera, width, height, window=True, model_set="v1", words=None):
+    """安裝後的自我檢查：套件、模型檔、參考影片、攝影機、MediaPipe、視窗、部署模型推論。全部通過回傳 True。
+    model_set="v2"：改查 v2 模型（sha256）、data/reference_v2 的參考影片（words 指定的詞）與 v2 推論。"""
     ok = True
 
     def item(name, fn):
@@ -54,12 +60,19 @@ def self_check(camera, width, height, window=True):
     import mediapipe
     item("套件", lambda: f"mediapipe {mediapipe.__version__}、opencv {cv2.__version__}、torch {torch.__version__}、"
                        f"mps={torch.backends.mps.is_available()}")
-    for f in ["models/mediapipe/hand_landmarker.task", "models/mediapipe/pose_landmarker_full.task",
-              "models/final/gru_demo30_a2d.pt"]:
-        item(f"檔案 {f}", lambda f=f: (ROOT / f).stat() and None)
-    item("參考影片", lambda: (lambda n: f"{n} / {len(DEMO30)} 個詞" if n == len(DEMO30) else (_ for _ in ()).throw(
-        FileNotFoundError(f"只有 {n} / {len(DEMO30)} 個，缺的詞不會播放")))(
-        sum((ROOT / f"data/reference/{g}.mp4").exists() for g in DEMO30)))
+    if model_set == "v2":
+        from aslcv.v2 import V2_MODELS, load_v2
+        words = words or []
+        item("v2 模型（6 個，sha256）", lambda: f"{len(load_v2())} 個模型、{len(V2_MODELS)} 個 sha256 都相符")
+        item("v2 參考影片", lambda: (lambda n: f"{n} / {len(words)} 個詞" if n == len(words) else (_ for _ in ()).throw(
+            FileNotFoundError(f"只有 {n} / {len(words)} 個")))(sum((ROOT / f"data/reference_v2/{g}.mp4").exists() for g in words)))
+    else:
+        for f in ["models/mediapipe/hand_landmarker.task", "models/mediapipe/pose_landmarker_full.task",
+                  "models/final/gru_demo30_a2d.pt"]:
+            item(f"檔案 {f}", lambda f=f: (ROOT / f).stat() and None)
+        item("參考影片", lambda: (lambda n: f"{n} / {len(DEMO30)} 個詞" if n == len(DEMO30) else (_ for _ in ()).throw(
+            FileNotFoundError(f"只有 {n} / {len(DEMO30)} 個，缺的詞不會播放")))(
+            sum((ROOT / f"data/reference/{g}.mp4").exists() for g in DEMO30)))
     state = {}
 
     def cam_test():
@@ -82,6 +95,12 @@ def self_check(camera, width, height, window=True):
         cv2.imshow(WIN, draw_preview(frame, hands, lines=["self-check: window OK"]))
         cv2.waitKey(1500); cv2.destroyAllWindows()
 
+    def model_test_v2():
+        from aslcv.v2 import load_v2, predict_kp
+        w = next(g for g in words if (ROOT / f"data/reference_v2/{g}.npz").exists())
+        names, _ = predict_kp(load_v2(), dict(np.load(ROOT / f"data/reference_v2/{w}.npz")))
+        return f"參考影片 {w.upper()} → 前 5 名 {', '.join(x.upper() for x in names[:5])}"
+
     def model_test():
         from webcam_eval import load_model  # 與 webcam_eval.py 同一份讀檔程式
         from aslcv.preprocess import preprocess
@@ -93,13 +112,34 @@ def self_check(camera, width, height, window=True):
         with torch.no_grad():
             pred = glosses[int(net(torch.tensor((x - mu) / sd, dtype=torch.float32)[None]).argmax())]
         return f"參考影片 WANT → 預測 {pred.upper()}"
-    item("部署模型推論", model_test)
+    item("部署模型推論", model_test_v2 if model_set == "v2" else model_test)
     if window:  # 最後才開視窗：沒有螢幕的環境（伺服器）Qt 會直接中止程式
         item("預覽視窗", window_test)
     if "cam" in state:
         state["cam"].close()
     print("自我檢查" + ("全部通過" if ok else "有項目失敗，請依上面的訊息處理"))
     return ok
+
+
+EDGE = 0.02  # 取景檢查：手的任一點距畫面邊緣 < 2%（與 scripts/webcam_audit.py 相同）
+
+
+def hand_touches_edge(hands):
+    xy = hands[..., :2]
+    ok = ~np.isnan(xy[:, 0, 0])
+    return bool(ok.any() and (np.minimum(xy[ok], 1 - xy[ok]).min() < EDGE))
+
+
+def draw_edge(view, touch):
+    """預覽畫上 2% 邊界框；手碰到邊緣時框變紅並提示。"""
+    h, w = view.shape[:2]
+    m = int(EDGE * min(h, w))
+    cv2.rectangle(view, (int(EDGE * w), int(EDGE * h)), (w - int(EDGE * w), h - int(EDGE * h)),
+                  (0, 0, 255) if touch else (0, 200, 0), 3 if touch else 1)
+    if touch:
+        cv2.putText(view, "HAND AT FRAME EDGE - move back / adjust camera", (m + 10, h - m - 15),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
+    return view
 
 
 def big_word(view, word, lines):
@@ -128,9 +168,20 @@ def main():
     ap.add_argument("--no-reference", action="store_true", help="不播放參考影片")
     ap.add_argument("--self-check", action="store_true", help="只做安裝後的自我檢查，不錄製")
     ap.add_argument("--no-window", action="store_true", help="自我檢查時跳過視窗（只在沒有螢幕的伺服器測試用）")
+    ap.add_argument("--model-set", default="v1", choices=["v1", "v2"], help="v2 = v2 webcam 驗證（見檔頭）；預設 v1 行為不變")
+    ap.add_argument("--practice-first", action="store_true", help="v2：每個詞第 1 次之前先練習（不錄）")
+    ap.add_argument("--edge-check", action="store_true", help="v2：取景檢查（手碰到畫面邊緣就提示）")
+    ap.add_argument("--show-pred", action="store_true", help="v2：每段存檔後顯示前 5 名（只用在練習 session）")
+    ap.add_argument("--v2-models", default="all", choices=["all", "seed0"], help="v2：6 個模型（all）或 seed 0 的 2 個")
     a = ap.parse_args()
+    v2 = a.model_set == "v2"
+    if not v2 and (a.practice_first or a.edge_check or a.show_pred):
+        ap.error("--practice-first、--edge-check、--show-pred 只能配 --model-set v2")
+    if v2 and a.words == DEMO30:
+        ap.error("--model-set v2 需要 --words（v2 驗證的詞）")
     if a.self_check:
-        sys.exit(0 if self_check(a.camera, a.width, a.height, window=not a.no_window) else 1)
+        sys.exit(0 if self_check(a.camera, a.width, a.height, window=not a.no_window, model_set=a.model_set,
+                                 words=a.words if v2 else None) else 1)
     if not (a.signer and a.session):
         ap.error("錄製時需要 --signer 與 --session")
     from aslcv.keypoints import Extractor
@@ -151,7 +202,9 @@ def main():
 
     # 每輪 30 詞打亂；種子由 signer + session 決定，順序存檔，中斷後重跑照同一順序
     order_path = out_dir / "order.csv"
-    if order_path.exists():
+    if v2:  # v2：照給的詞順序，每個詞連續 --reps 次，不打亂、不寫 order.csv
+        queue = [(str(g), r) for g in a.words for r in range(1, a.reps + 1)]
+    elif order_path.exists():
         queue = [(row["gloss"], int(row["rep"])) for row in csv.DictReader(open(order_path))]
     else:
         rng = np.random.default_rng(zlib.crc32(f"{a.signer}/{a.session}".encode()))
@@ -161,13 +214,19 @@ def main():
             w.writerows([(i, g, r) for i, (g, r) in enumerate(queue)])
     queue = [(g, r) for g, r in queue if not (out_dir / f"{g}_{r}.mp4").exists()]  # 可中斷後續錄
 
+    ref_dir = ROOT / ("data/reference_v2" if v2 else "data/reference")
+    v2_models = None
+    if a.show_pred:
+        from aslcv.v2 import SEED0, load_v2, predict_kp
+        v2_models = load_v2(SEED0 if a.v2_models == "seed0" else None)
     cam = RecordingCapture(a.camera, a.width, a.height)
     ex = Extractor()
     i, recording, last_saved, played, msg = 0, False, None, None, ""
-    rec_hands = []
+    rec_hands, rec_kp, rec_edge = [], [], []
+    practiced = set() if a.practice_first else None  # 已練習過的詞
     while i < len(queue):
         gloss, rep = queue[i]
-        ref = ROOT / f"data/reference/{gloss}.mp4"
+        ref = ref_dir / f"{gloss}.mp4"
         if played != (gloss, rep) and not recording and not a.no_reference and ref.exists():
             play_reference(ref, WIN, gloss.upper())  # 每一段開始前都播
             played = (gloss, rep)
@@ -175,22 +234,38 @@ def main():
         if got is None:
             print("讀不到攝影機畫面"); break
         frame, t = got
-        hands, _, _ = ex.process_frame(frame, t * 1000)  # 只用最新一幀（跳幀）
+        hands, score, pose = ex.process_frame(frame, t * 1000)  # 只用最新一幀（跳幀）
+        touch = a.edge_check and hand_touches_edge(hands)
         if recording:
             rec_hands.append(bool((~np.isnan(hands[:, 0, 0])).any()))
+            rec_kp.append((hands, score, pose)); rec_edge.append(touch)
         view = draw_preview(frame, hands, rec=recording, lines=[
             f"[{i + 1}/{len(queue)}] round {rep}/{a.reps}  {'REC' if recording else ''}",
             "space=start/stop  p=replay reference  r=redo last  n=skip  q=quit"])
-        if not recording:
+        if a.edge_check:
+            draw_edge(view, touch)
+        practicing = practiced is not None and gloss not in practiced and rep == 1
+        if practicing:
+            view = big_word(view, gloss.upper(), ["PRACTICE (not recorded): sign it a few times",
+                                                  "press ENTER when ready to record, p = replay reference"])
+        elif not recording:
             view = big_word(view, gloss.upper(), [msg] if msg else ["press SPACE to start, press again when done"])
         cv2.imshow(WIN, view)
         key = cv2.waitKey(1) & 0xFF
 
+        if practicing:
+            if key in (13, 10):
+                practiced.add(gloss); played = None  # 練習完，正式第 1 次前再播一次參考影片（同 A/B）
+            elif key == ord("p") and ref.exists():
+                play_reference(ref, WIN, gloss.upper())
+            elif key == ord("q"):
+                break
+            continue
         if key == ord(" "):
             stem = out_dir / f"{gloss}_{rep}"
             tmp = stem.with_name(stem.name + ".tmp.mp4")
             if not recording:
-                cam.start(tmp); recording, rec_hands, msg = True, [], ""
+                cam.start(tmp); recording, rec_hands, rec_kp, rec_edge, msg = True, [], [], [], ""
             else:
                 stamps = cam.stop(); recording = False
                 n = len(stamps); secs = stamps[-1] - stamps[0] if n > 1 else 0.0
@@ -212,6 +287,17 @@ def main():
                 log.flush()
                 print(f"saved {stem.name}: {n} frames, {secs:.1f}s, {fps:.1f} fps, hand detected {det:.0%}（預覽 {len(rec_hands)} 幀）")
                 last_saved, i, msg = i, i + 1, ""
+                if a.edge_check and rec_edge:
+                    msg = f"hands touched the frame edge in {np.mean(rec_edge):.0%} of frames"
+                    print(f"  取景：手碰到畫面邊緣的幀 {np.mean(rec_edge):.0%}")
+                if v2_models is not None and len(rec_kp) >= 5:
+                    h_, s_, p_ = zip(*rec_kp)
+                    kp = dict(hands=np.stack(h_), hand_score=np.stack(s_), pose=np.stack(p_),
+                              fps=np.float32(len(rec_kp) / max(secs, 1e-6)), size=np.array(frame.shape[1::-1], np.float32))
+                    names, probs = predict_kp(v2_models, kp)
+                    top5 = ", ".join(f"{c.upper()} {q:.2f}" for c, q in zip(names[:5], probs[:5]))
+                    print(f"  前 5 名（預覽關鍵點，只供確認工具）：{top5}")
+                    msg = (msg + " | " if msg else "") + "top-5: " + " ".join(c.upper() for c in names[:5])
         elif key == ord("p") and not recording and ref.exists():
             play_reference(ref, WIN, gloss.upper())
         elif key == ord("r") and not recording and last_saved is not None:
