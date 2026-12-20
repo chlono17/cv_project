@@ -3089,3 +3089,31 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
 - `demo.py --model-set v2` 原本顯示前 5 名、按 1～5 確認；改成與 v1 相同：**前三名、選 1/2/3**（手勢本來就只有 1/2/3 根手指）
 - **不影響登記的評估**：v2-2000 的主要結果（3 次中至少 2 次在前 5 名）由 `scripts/v2_verify_eval.py` 從錄影重算，不經過 demo；最終 session 全程不顯示辨識結果
 - 合併 master 時，UI 的前三名卡片改成依 `st.k` 畫（目前都是 3），按鍵說明也照數量列出
+
+## v2-2000 webcam 驗證：最終 session 結果（2026-12-20；`scripts/v2_verify_eval.py`（master `2cb9cfb`）→ `outputs/v2_verify/final_eval/summary.txt`、`clips.csv`、`words.csv`、`wlasl_cv_compare.csv`）
+
+**執行前檢查（只讀，全部符合登記）**：150/150 段 .mp4 與 _ts.npy 齊全、幀數與 log.csv 一致；`final_words.csv` 與 `docs/v2_verify_words.csv` 的正式 50 詞完全相同（含順序），
+**沒有用到備用詞**（沒有 replacements.csv）；`position.csv` 最終 session 前確認（20:04）「椅背離桌緣 60 cm，螢幕往後仰約 110 度，畫面下緣到腰，晚上開天花板燈」；
+`decisions.csv` = all（6 個模型）；log.csv 150 列 camera 全部 1，錄製 12/20 20:05～21:40；rejects.csv 1 段（INFORMATION，沒偵測到手，已重錄）；
+notes 50 詞都錄滿 3 次、沒有 redo。註：前幾筆座位描述有「背對窗戶」，12/20 這筆沒寫；距離、角度、畫面下緣相同
+**執行**：12/20 21:44～22:01，CPU，依登記只跑一次（sha256 檢查通過），伺服器 mediapipe 1.0.1 重抽
+
+- **主要結果（2000 詞裡選）：通過 33/50 = 66.0%（95% Wilson CI 52.2%–77.6%）**；推估 778 個可驗證詞在 webcam 上約 2/3 能通過（約 52%～78%，不做有限母體校正）
+- 次要：
+  - top-1 通過（3 次中 ≥ 2 次第一名）：19/50 = 38.0%（25.9%–51.8%）
+  - 150 次的 top-1 35.3%（以詞 bootstrap 95% CI 24.0%–46.7%）、top-5 67.3%（56.0%–78.0%）
+  - 只在 778 詞裡選（**因選詞方式而偏高**）：通過 38/50 = 76.0%（62.6%–85.7%），top-1 通過 20/50 = 40.0%
+  - val 參考 44 詞：通過 29/44 = 65.9%（51.1%–78.1%）；train 參考 6 詞：4/6 = 66.7%（30.0%–90.3%）→ train 組只有 6 詞，**這個樣本量無法判斷**兩組有沒有差別
+  - 通過與否 vs WLASL 幅度、webcam 幅度（兩種定義）、WLASL 影片數：相關都在 −0.14～+0.06，CI 都跨 0 → 50 個詞**無法判斷**
+- **速度與取景（登記補充的次要檢驗）：「無法判斷」**。logistic 前 5 名命中 ~ 速度 + log(WLASL 影片數)，速度係數 +0.908（勝算比 2.48／SD，1 SD = 1.85 肩寬／秒），
+  依詞分群 bootstrap 95% CI −0.382～+2.977（2,000 次有效、跳過 0 次）→ 包含 0。描述：比 WLASL 快的 12 次命中 9/12 = 75.0%（46.8%–91.1%）、其他 92/138 = 66.7%（58.4%–74.0%）；
+  主手出畫面比例高於中位數（0.116）的 74 次命中 58.1%（46.7%–68.7%）、其他 76.3%（65.6%–84.5%）；手貼邊、偵測率分組的差異更小。150 次、50 詞，CI 都很寬
+- **沒通過的 17 詞**（括號 = 3 次中前 5 名命中次數）：dusk（0）、most（0）、culture（1）、ask（1）、cry（0）、next（1）、russia（1）、motivate（0）、secret（0）、grammar（0）、
+  big（0）、room（1）、promise（0）、come（0）、make（1）、snowman（0）、polar bear（1）。
+  常見的第一名：DUSK→EVENING 3/3、SECRET→PRIVATE 3/3、MOTIVATE→PRAY 3/3、CULTURE→CANDLE 3/3、COME→GYMNASTICS 3/3、ROOM→BOX／DINING ROOM、SNOWMAN→SNOW；
+  其中幾組是意思相近的詞（DUSK／EVENING、SECRET／PRIVATE、SNOWMAN／SNOW、ROOM／DINING ROOM），在 ASL 可能是相同或相近的手勢——**未核對，只描述**
+- **和 WLASL 交叉驗證的同一批 50 詞比較（只描述；`speed_audit/per_word.csv`）**：交叉驗證 top-1 平均 50.0%、top-5 平均 83.3%；webcam 每次 top-1 35.3%、top-5 67.3%（各低約 15 點）。
+  依交叉驗證的 top-5 分級：≥ 80% 的 34 詞中 webcam 通過 24、50–80% 的 14 詞中 9、< 50% 的 2 詞中 0。
+  每詞 webcam top-5 命中率 vs 交叉驗證 top-5：Spearman ρ = 0.15（−0.14～+0.43）→ 這個樣本量**無法判斷** WLASL 上好認的詞在 webcam 上是否也比較好認。
+  交叉驗證依影片分折、不分比劃者，本來就偏高
+- 限制：錄製者 1 人（不會手語、照參考影片模仿）、同一詞連續比 3 次；結果代表「新手照參考影片比」
