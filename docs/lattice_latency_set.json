@@ -1,0 +1,843 @@
+{
+ "meta": {
+  "note": "人工合成，只用來量延遲；不讀 data/、models/、outputs/，可以送外部 API",
+  "source": "docs/llm_dev_set.csv",
+  "seed": 0
+ },
+ "lattices": [
+  {
+   "id": "lat1",
+   "sequence": "WANT PIZZA",
+   "positions": [
+    [
+     {
+      "gloss": "DEAF",
+      "p": 0.51
+     },
+     {
+      "gloss": "WANT",
+      "p": 0.14
+     },
+     {
+      "gloss": "TELL",
+      "p": 0.08
+     }
+    ],
+    [
+     {
+      "gloss": "TELL",
+      "p": 0.78
+     },
+     {
+      "gloss": "PIZZA",
+      "p": 0.09
+     },
+     {
+      "gloss": "PLAY",
+      "p": 0.08
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat2",
+   "sequence": "WHAT WANT",
+   "positions": [
+    [
+     {
+      "gloss": "WHAT",
+      "p": 0.37
+     },
+     {
+      "gloss": "WHO",
+      "p": 0.09
+     },
+     {
+      "gloss": "YES",
+      "p": 0.08
+     }
+    ],
+    [
+     {
+      "gloss": "NO",
+      "p": 0.75
+     },
+     {
+      "gloss": "WANT",
+      "p": 0.1
+     },
+     {
+      "gloss": "APPLE",
+      "p": 0.07
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat3",
+   "sequence": "WANT COMPUTER",
+   "positions": [
+    [
+     {
+      "gloss": "BASKETBALL",
+      "p": 0.54
+     },
+     {
+      "gloss": "WANT",
+      "p": 0.08
+     },
+     {
+      "gloss": "DEAF",
+      "p": 0.04
+     }
+    ],
+    [
+     {
+      "gloss": "LATER",
+      "p": 0.78
+     },
+     {
+      "gloss": "BEFORE",
+      "p": 0.11
+     },
+     {
+      "gloss": "COMPUTER",
+      "p": 0.09
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat4",
+   "sequence": "MOTHER LIKE PIZZA",
+   "positions": [
+    [
+     {
+      "gloss": "SCHOOL",
+      "p": 0.57
+     },
+     {
+      "gloss": "MOTHER",
+      "p": 0.05
+     },
+     {
+      "gloss": "PIZZA",
+      "p": 0.04
+     }
+    ],
+    [
+     {
+      "gloss": "TELL",
+      "p": 0.63
+     },
+     {
+      "gloss": "LIKE",
+      "p": 0.05
+     },
+     {
+      "gloss": "APPLE",
+      "p": 0.03
+     }
+    ],
+    [
+     {
+      "gloss": "PIZZA",
+      "p": 0.46
+     },
+     {
+      "gloss": "DEAF",
+      "p": 0.38
+     },
+     {
+      "gloss": "DRINK",
+      "p": 0.04
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat5",
+   "sequence": "WHO GO SCHOOL",
+   "positions": [
+    [
+     {
+      "gloss": "WHO",
+      "p": 0.78
+     },
+     {
+      "gloss": "LATER",
+      "p": 0.15
+     },
+     {
+      "gloss": "GO",
+      "p": 0.04
+     }
+    ],
+    [
+     {
+      "gloss": "WHAT",
+      "p": 0.8
+     },
+     {
+      "gloss": "DRINK",
+      "p": 0.1
+     },
+     {
+      "gloss": "GO",
+      "p": 0.04
+     }
+    ],
+    [
+     {
+      "gloss": "SCHOOL",
+      "p": 0.47
+     },
+     {
+      "gloss": "EAT",
+      "p": 0.4
+     },
+     {
+      "gloss": "APPLE",
+      "p": 0.04
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat6",
+   "sequence": "WANT APPLE",
+   "positions": [
+    [
+     {
+      "gloss": "WANT",
+      "p": 0.44
+     },
+     {
+      "gloss": "PLAY",
+      "p": 0.09
+     },
+     {
+      "gloss": "BEFORE",
+      "p": 0.07
+     }
+    ],
+    [
+     {
+      "gloss": "APPLE",
+      "p": 0.39
+     },
+     {
+      "gloss": "EAT",
+      "p": 0.41
+     },
+     {
+      "gloss": "NO",
+      "p": 0.02
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat7",
+   "sequence": "LIKE SCHOOL",
+   "positions": [
+    [
+     {
+      "gloss": "LIKE",
+      "p": 0.34
+     },
+     {
+      "gloss": "DOG",
+      "p": 0.41
+     },
+     {
+      "gloss": "SCHOOL",
+      "p": 0.22
+     }
+    ],
+    [
+     {
+      "gloss": "SCHOOL",
+      "p": 0.65
+     },
+     {
+      "gloss": "PIZZA",
+      "p": 0.24
+     },
+     {
+      "gloss": "WALK",
+      "p": 0.08
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat8",
+   "sequence": "WHAT NEED",
+   "positions": [
+    [
+     {
+      "gloss": "WHAT",
+      "p": 0.56
+     },
+     {
+      "gloss": "WALK",
+      "p": 0.12
+     },
+     {
+      "gloss": "APPLE",
+      "p": 0.03
+     }
+    ],
+    [
+     {
+      "gloss": "DOG",
+      "p": 0.51
+     },
+     {
+      "gloss": "NEED",
+      "p": 0.14
+     },
+     {
+      "gloss": "LATER",
+      "p": 0.08
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat9",
+   "sequence": "WHO WANT PIZZA",
+   "positions": [
+    [
+     {
+      "gloss": "MAN",
+      "p": 0.7
+     },
+     {
+      "gloss": "APPLE",
+      "p": 0.07
+     },
+     {
+      "gloss": "WHO",
+      "p": 0.04
+     }
+    ],
+    [
+     {
+      "gloss": "TIME",
+      "p": 0.72
+     },
+     {
+      "gloss": "WANT",
+      "p": 0.09
+     },
+     {
+      "gloss": "LATER",
+      "p": 0.07
+     }
+    ],
+    [
+     {
+      "gloss": "PIZZA",
+      "p": 0.7
+     },
+     {
+      "gloss": "DOCTOR",
+      "p": 0.11
+     },
+     {
+      "gloss": "APPLE",
+      "p": 0.09
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat10",
+   "sequence": "WHAT DOG EAT",
+   "positions": [
+    [
+     {
+      "gloss": "WHAT",
+      "p": 0.65
+     },
+     {
+      "gloss": "DOCTOR",
+      "p": 0.06
+     },
+     {
+      "gloss": "PLAY",
+      "p": 0.04
+     }
+    ],
+    [
+     {
+      "gloss": "YES",
+      "p": 0.31
+     },
+     {
+      "gloss": "DOG",
+      "p": 0.37
+     },
+     {
+      "gloss": "LATER",
+      "p": 0.2
+     }
+    ],
+    [
+     {
+      "gloss": "EAT",
+      "p": 0.49
+     },
+     {
+      "gloss": "LATER",
+      "p": 0.4
+     },
+     {
+      "gloss": "NEED",
+      "p": 0.01
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat11",
+   "sequence": "MOTHER WORK",
+   "positions": [
+    [
+     {
+      "gloss": "WANT",
+      "p": 0.39
+     },
+     {
+      "gloss": "WHO",
+      "p": 0.1
+     },
+     {
+      "gloss": "MOTHER",
+      "p": 0.03
+     }
+    ],
+    [
+     {
+      "gloss": "PLAY",
+      "p": 0.31
+     },
+     {
+      "gloss": "PIZZA",
+      "p": 0.26
+     },
+     {
+      "gloss": "WORK",
+      "p": 0.04
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat12",
+   "sequence": "MAN WANT DRINK",
+   "positions": [
+    [
+     {
+      "gloss": "MAN",
+      "p": 0.62
+     },
+     {
+      "gloss": "GO",
+      "p": 0.14
+     },
+     {
+      "gloss": "WHAT",
+      "p": 0.03
+     }
+    ],
+    [
+     {
+      "gloss": "WANT",
+      "p": 0.35
+     },
+     {
+      "gloss": "YES",
+      "p": 0.51
+     },
+     {
+      "gloss": "WORK",
+      "p": 0.04
+     }
+    ],
+    [
+     {
+      "gloss": "HELP",
+      "p": 0.72
+     },
+     {
+      "gloss": "DRINK",
+      "p": 0.21
+     },
+     {
+      "gloss": "BASKETBALL",
+      "p": 0.02
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat13",
+   "sequence": "FAMILY EAT PIZZA",
+   "positions": [
+    [
+     {
+      "gloss": "DOG",
+      "p": 0.33
+     },
+     {
+      "gloss": "LIKE",
+      "p": 0.38
+     },
+     {
+      "gloss": "FAMILY",
+      "p": 0.25
+     }
+    ],
+    [
+     {
+      "gloss": "EAT",
+      "p": 0.6
+     },
+     {
+      "gloss": "DRINK",
+      "p": 0.17
+     },
+     {
+      "gloss": "YES",
+      "p": 0.04
+     }
+    ],
+    [
+     {
+      "gloss": "PIZZA",
+      "p": 0.58
+     },
+     {
+      "gloss": "TIME",
+      "p": 0.19
+     },
+     {
+      "gloss": "DOG",
+      "p": 0.07
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat14",
+   "sequence": "WALK LATER",
+   "positions": [
+    [
+     {
+      "gloss": "DRINK",
+      "p": 0.43
+     },
+     {
+      "gloss": "WALK",
+      "p": 0.28
+     },
+     {
+      "gloss": "HELP",
+      "p": 0.01
+     }
+    ],
+    [
+     {
+      "gloss": "LATER",
+      "p": 0.32
+     },
+     {
+      "gloss": "CANDY",
+      "p": 0.19
+     },
+     {
+      "gloss": "WHAT",
+      "p": 0.05
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat15",
+   "sequence": "NO LIKE APPLE",
+   "positions": [
+    [
+     {
+      "gloss": "WORK",
+      "p": 0.64
+     },
+     {
+      "gloss": "NO",
+      "p": 0.19
+     },
+     {
+      "gloss": "DRINK",
+      "p": 0.15
+     }
+    ],
+    [
+     {
+      "gloss": "LIKE",
+      "p": 0.46
+     },
+     {
+      "gloss": "DEAF",
+      "p": 0.34
+     },
+     {
+      "gloss": "BEFORE",
+      "p": 0.17
+     }
+    ],
+    [
+     {
+      "gloss": "APPLE",
+      "p": 0.65
+     },
+     {
+      "gloss": "WHAT",
+      "p": 0.09
+     },
+     {
+      "gloss": "WANT",
+      "p": 0.03
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat16",
+   "sequence": "YES GO SCHOOL",
+   "positions": [
+    [
+     {
+      "gloss": "FAMILY",
+      "p": 0.64
+     },
+     {
+      "gloss": "YES",
+      "p": 0.26
+     },
+     {
+      "gloss": "HELP",
+      "p": 0.01
+     }
+    ],
+    [
+     {
+      "gloss": "GO",
+      "p": 0.69
+     },
+     {
+      "gloss": "DEAF",
+      "p": 0.19
+     },
+     {
+      "gloss": "APPLE",
+      "p": 0.03
+     }
+    ],
+    [
+     {
+      "gloss": "WHAT",
+      "p": 0.52
+     },
+     {
+      "gloss": "SCHOOL",
+      "p": 0.34
+     },
+     {
+      "gloss": "GO",
+      "p": 0.12
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat17",
+   "sequence": "WORK LATER",
+   "positions": [
+    [
+     {
+      "gloss": "WORK",
+      "p": 0.32
+     },
+     {
+      "gloss": "BEFORE",
+      "p": 0.21
+     },
+     {
+      "gloss": "COMPUTER",
+      "p": 0.18
+     }
+    ],
+    [
+     {
+      "gloss": "PIZZA",
+      "p": 0.79
+     },
+     {
+      "gloss": "LATER",
+      "p": 0.1
+     },
+     {
+      "gloss": "PLAY",
+      "p": 0.06
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat18",
+   "sequence": "LATER TELL MAN",
+   "positions": [
+    [
+     {
+      "gloss": "MAN",
+      "p": 0.37
+     },
+     {
+      "gloss": "LATER",
+      "p": 0.06
+     },
+     {
+      "gloss": "WHAT",
+      "p": 0.05
+     }
+    ],
+    [
+     {
+      "gloss": "TELL",
+      "p": 0.31
+     },
+     {
+      "gloss": "FAMILY",
+      "p": 0.43
+     },
+     {
+      "gloss": "EAT",
+      "p": 0.26
+     }
+    ],
+    [
+     {
+      "gloss": "DOG",
+      "p": 0.4
+     },
+     {
+      "gloss": "MAN",
+      "p": 0.31
+     },
+     {
+      "gloss": "TIME",
+      "p": 0.07
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat19",
+   "sequence": "DOG WANT WHAT",
+   "positions": [
+    [
+     {
+      "gloss": "SCHOOL",
+      "p": 0.39
+     },
+     {
+      "gloss": "DOG",
+      "p": 0.26
+     },
+     {
+      "gloss": "GO",
+      "p": 0.24
+     }
+    ],
+    [
+     {
+      "gloss": "WANT",
+      "p": 0.76
+     },
+     {
+      "gloss": "MAN",
+      "p": 0.17
+     },
+     {
+      "gloss": "NEED",
+      "p": 0.02
+     }
+    ],
+    [
+     {
+      "gloss": "SCHOOL",
+      "p": 0.71
+     },
+     {
+      "gloss": "WHAT",
+      "p": 0.17
+     },
+     {
+      "gloss": "MOTHER",
+      "p": 0.02
+     }
+    ]
+   ]
+  },
+  {
+   "id": "lat20",
+   "sequence": "BASKETBALL PLAY WHO",
+   "positions": [
+    [
+     {
+      "gloss": "DOCTOR",
+      "p": 0.32
+     },
+     {
+      "gloss": "GO",
+      "p": 0.15
+     },
+     {
+      "gloss": "BASKETBALL",
+      "p": 0.05
+     }
+    ],
+    [
+     {
+      "gloss": "EAT",
+      "p": 0.75
+     },
+     {
+      "gloss": "DRINK",
+      "p": 0.06
+     },
+     {
+      "gloss": "PLAY",
+      "p": 0.04
+     }
+    ],
+    [
+     {
+      "gloss": "APPLE",
+      "p": 0.66
+     },
+     {
+      "gloss": "WHO",
+      "p": 0.25
+     },
+     {
+      "gloss": "BEFORE",
+      "p": 0.06
+     }
+    ]
+   ]
+  }
+ ]
+}

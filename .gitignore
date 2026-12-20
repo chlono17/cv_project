@@ -2,7 +2,6 @@ data/
 outputs/
 __pycache__/
 *.pyc
-models/pretrain/
-models/final/
-models/v2/
-models/yolo/
+# 模型一律不進 git（資料授權）；只保留公開的 MediaPipe 模型檔
+models/*
+!models/mediapipe/
