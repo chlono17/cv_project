@@ -2651,6 +2651,22 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
 - 主方案的優先順序：筆電本機（不靠網路）通過準確率與延遲 → 用本機；否則實驗室經 ssh 通道；Groq 只在組內同意後才列入
 - 備案（程式已做）：主方案連不到或逾時 → `--lattice-fallback` 的筆電本機模型 → 還不行或沒有合格候選 → 逐詞確認
 
+#### 組內決定：展示時使用 Groq（2026-12-20，使用者回報組內決定；在 lattice 測試集與任何 demo 彩排之前記錄）
+- **決定**：demo 的 `--lattice` 主後端用 Groq。依規則 3，Groq 選項只有 `qwen/qwen3.8-27b` 通過延遲上限（0.95 / 2.14 / 2.48 秒）→ 用它；
+  規則 2 依本機 qwen3.8:27b 的 dev（詞@3 70、意思@3 70，門檻 63 / 63）成立 → **推薦 lattice 模式**
+- **送出去的東西**：只有現場比出的前三名詞與機率（例如 `1: WANT 0.62 | WHAT 0.20 | PINK 0.04`），沒有影像、關鍵點或任何 `data/`、`models/`、`outputs/` 的資料；
+  逐詞確認後的造句（`make_sentence_v2`）不經過 Groq，固定用筆電本機 Ollama
+- **資料規則不變**：`outputs/` 產生的 lattice（dev、測試集）**仍不可送 Groq**；測試集若要跑，用伺服器本機 qwen3.8:27b，並照實寫「與 Groq 上的模型不一定一樣」
+- **啟動**（MacBook Air，`GROQ_API_KEY` 只放環境變數）：
+  `python scripts/demo.py --gestures --auto-segment --cross --lattice --llm-backend openai --llm-url https://api.groq.com/openai/v1 --llm-model qwen/qwen3.8-27b --llm-extra '{"reasoning_effort": "none"}' --lattice-fallback qwen3.5:4b`
+- **備案**：Groq 連不到或逾時 → 筆電本機 qwen3.5:4b（依規則 2 不推薦 lattice，但可用）→ 沒有合格候選 → 逐詞確認
+- **已知風險（照實寫）**：
+  - 需要網路；現場網路不穩時會走備案
+  - Groq 免費額度每個模型每天 100 次請求、每分鐘 8000 tokens；彩排與提早送出（每排進一個詞就先送一次）都會用掉額度，**demo 當天少彩排**
+  - `qwen/qwen3.8-27b` 在 Groq 是 preview，可能下架；Groq 上沒有被強制照 schema 輸出（12/17 看過欄位寫錯，程式當成不合格、會重試或退回）
+  - Groq 的模型與本機 Ollama 的 qwen3.8:27b（Q4 量化）輸出不一定一樣：**dev 的 70 / 70 是本機的數字，不是 Groq 的**
+  - Groq 的延遲是 Windows 筆電 12/17 量的（台灣的網路）；demo 場地的網路沒量過
+
 ### demo 接口（與 UI 線約定；PR #12）
 - `--lattice` 開啟（建議配 `--auto-segment`）；不加時 demo 的畫面、按鍵、手勢、`--log` 事件完全不變
 - 流程：每比完一個詞，前三名直接排進 lattice（不等確認）→ 合掌或 s 送出 → `st.candidates`（最多 3 個 `dict(en, zh, words, ranks)`）、
