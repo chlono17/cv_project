@@ -3214,3 +3214,14 @@ notes 50 詞都錄滿 3 次、沒有 redo。註：前幾筆座位描述有「背
 - **違反的規則**：CLAUDE.md「資料授權：WLASL 為 C-UDA，只限學術用途、只給專案成員；webcam 錄影有人臉。`data/`、`models/`、`outputs/` 永遠不進 git、不上傳到任何外部服務」
 - **之後不再這樣做**：檢查影片或截圖內容一律在伺服器或筆電本機處理，不上傳到任何雲端工作區或外部服務；需要人看的，由組員在本機看
 
+
+## E5 正式評估：執行機器登記（2026-12-21；登記時間以本節的 commit 時間為準，在正式跑評估集之前；評估集還沒被任何模型跑過）
+
+- **執行機器**：使用者的 **MacBook Air**（`--machine macbook-air`）。理由：demo 實際用筆電的輸出（X8：筆電與伺服器的輸出不完全相同，「E5 在哪一邊跑要在跑之前寫明」）
+- **模型與設定**：定版 S2 設定（2026-12-04）＝ **qwen3.5:4b**、改良 prompt（`make_sentence_v2`，英文 + 繁中）、thinking 關、temperature 0、seed 0、num_ctx 2048；
+  不合 §7.1 規則重試一次，兩次都不合 → 退回詞序列（demo 的行為）。程式 `scripts/e5_run.py`（`a88fa87`），暖機只用 WANT PIZZA（不在評估集裡、不計入）
+- **只跑一次**：`--final` 會先寫 `outputs/e5/STARTED_macbook-air.txt`，檔案已存在就拒絕；中斷也算跑過，要不要重跑由使用者決定並記在這裡
+- **鎖定核對**：跑之前程式自動核對 `docs/llm_eval_set.csv` sha256 = `ca7ce059…`（§7.2 評估集重新鎖定）、`src/aslcv/sentence.py`（換行統一成 LF）= `82ec50d` 的版本；不同就停止
+- **判分**：由**組員**照 9/28 的同一套原則判（`scripts/e5_run.py` 產生的打亂順序評分表 `judge_macbook-air.csv`，只有編號、不給 id 與題型）：
+  **意思 1/0、通順度 1～5、繁中 1/0**，每格寫理由；英文跟期望英文任一版本完全相同 → 意思預填 1。評完用 `scripts/e5_score.py --machine macbook-air` 統計（Wilson 95% 區間、各題型）
+- **伺服器的 dry-run**（只跑 dev 集 `docs/llm_dev_set.csv`、不碰評估集；輸出 `outputs/e5_dryrun/`）只用來確認流程，不算 E5 結果
