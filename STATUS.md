@@ -2999,6 +2999,28 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
   `python scripts/lattice_eval.py --lattices docs/lattice_latency_set.json --llm-model qwen3.5:4b --tag air_qwen3.5-4b`；
   跑之前把這份失敗的檔案改名（例如加 `_connrefused`）避免被覆蓋或混淆
 
+#### 重量結果（2026-12-21 20:03 送回；`runs_lattice_latency_set_air_qwen3.5-4b.jsonl`）：**不通過延遲上限**
+- 失敗的那份已改名 `runs_lattice_latency_set_air_qwen3.5-4b_connrefused.jsonl` 一起送回，保留為紀錄、不採用
+- 重量：20/20 筆正常（連線錯誤 0），qwen3.5:4b、`lattice-v3`、MacBook Air 本機 Ollama（`127.0.0.1:11434`）
+
+| qwen3.5:4b，延遲集 20 個（暖機後、含重試） | 中位數 / p90 / 最大（秒） | 重試 | 退回 | 通過上限？（p90 ≤ 3、最大 ≤ 5） |
+|---|---|---|---|---|
+| **MacBook Air 本機（12/21）** | **9.01 / 18.52 / 21.43** | 8 個 lattice 各重試 1 次 | 4 個 | **否**（20 個全部超過 5 秒；最快 7.2 秒） |
+| 伺服器本機（12/19，對照，不是登記的部署選項） | 1.44 / 2.80 / 3.25 | 4 個 lattice 各重試 1 次 | 3 個 | p90 與最大都在上限內（只描述） |
+
+- **依規則 3**：MacBook Air 選項的 qwen3.5:4b **不通過**延遲上限 → 不能被選；qwen3.5:9b 比 4b 慢（伺服器上就是 3.26 / 4.55 / 5.19），不再量，視為不通過。
+  → **MacBook Air 本機沒有合格的 lattice 模型**（原因沒有查；只記錄量到的時間）
+- 這只影響「Groq 斷線時的備案」：#25 的組內決定（主後端 Groq qwen/qwen3.8-27b）不變；4b 依規則 2 本來就不推薦 lattice
+
+### demo 備案改變（2026-12-21，使用者決定；依 Air 延遲不通過）
+- 原備案（#25「組內決定：展示時使用 Groq」）：Groq 連不到或逾時 → 筆電本機 qwen3.5:4b 的 lattice（整句）→ 逐詞確認
+- **改為**：
+  - **網路斷線**：改用**手機熱點**重新連網，繼續用 Groq（主後端不變）
+  - **完全離線**：改跑**逐詞模式（A）**——demo 不加 `--lattice`，逐詞確認後再造句
+  - **不用** MacBook Air 本機 qwen3.5:4b 的整句（lattice）模式：延遲集中位數 9 秒、最大 21 秒，比劃者等不了
+- 逐詞模式確認完之後的造句（`make_sentence_v2`）仍照 #25 用筆電本機 Ollama；那是一次一句，和 lattice 的延遲集不是同一件事，這次沒有改
+- 只記錄決定；`demo.py` 沒有改（啟動指令裡的 `--lattice-fallback` 是程式的自動備案，要不要從上台指令拿掉由組內決定）
+
 ## 補登記：gpt-oss:120b 加入 dev 比較（只當參考）（2026-12-19，使用者決定；登記時間以本節的 commit 時間為準，在下載與跑 120b 之前）
 
 - 背景：Groq 選項依規則 3 只有 qwen/qwen3.8-27b 通過延遲上限；gpt-oss-120b 在 Groq 的 p90 3.42 秒（3 題重問造成）不通過，而且依資料規則 dev lattice 不能送 Groq，
