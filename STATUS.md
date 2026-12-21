@@ -3247,3 +3247,15 @@ notes 50 詞都錄滿 3 次、沒有 redo。註：前幾筆座位描述有「背
 ### 不做的事
 
 - 不依 loss 曲線改 epoch 數、學習率或任何設定；不做 early stopping 分析的結論，只描述曲線形狀
+
+### loss 曲線結果（2026-12-21 22:29～22:31 CST，`scripts/loss_curve.py` → `outputs/loss_curve/epochs.csv`、`outputs/figures/loss_curve.png`）
+
+- 檢查通過：最後一個 epoch 的留出折 top-1 與登記的 seed 0 每折結果**完全相同**（GRU 256：66.7／77.9／75.0／85.3／80.6；
+  Transformer 128：71.0／72.1／75.0／85.3／86.6；每折差 0.00）→ 複製的訓練迴圈與 ablation3d 一致
+- 只描述（5 折平均，loss 含 label smoothing 0.1）：
+  - GRU 256：第 100 epoch train loss 0.69、留出折 loss 1.37（不含 smoothing 的交叉熵 1.00）；留出折 loss 約第 30 epoch 後大致持平（第 30 epoch 1.38、最低 1.36 在第 70 epoch）
+  - Transformer 128：第 100 epoch train loss 0.71、留出折 loss 1.43（交叉熵 1.01）；約第 40 epoch 後持平（第 30 epoch 1.49、最低 1.43 在第 49 epoch）
+  - 兩者在持平之後留出折 loss 都沒有明顯回升；train 與留出折之間的差距（約 0.7）是換人造成的落差，不是後段過擬合
+- 依登記不據此改 epoch 數或任何設定；以上「最低在第幾 epoch」只有 seed 0、每折 67～69 支測試影片，波動大，不代表該停在那裡
+- 另外：同時補了報告圖 `scripts/plot_compare.py`（分類器每折比較，平均 62.7／70.0／75.8／76.9／80.5 檢查通過）、
+  `scripts/plot_learning_curve.py`（學習曲線，100% 的值與 summary.txt 相同），圖在 `outputs/figures/`
