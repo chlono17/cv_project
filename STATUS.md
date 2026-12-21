@@ -3225,3 +3225,10 @@ notes 50 詞都錄滿 3 次、沒有 redo。註：前幾筆座位描述有「背
 - **判分**：由**組員**照 9/28 的同一套原則判（`scripts/e5_run.py` 產生的打亂順序評分表 `judge_macbook-air.csv`，只有編號、不給 id 與題型）：
   **意思 1/0、通順度 1～5、繁中 1/0**，每格寫理由；英文跟期望英文任一版本完全相同 → 意思預填 1。評完用 `scripts/e5_score.py --machine macbook-air` 統計（Wilson 95% 區間、各題型）
 - **伺服器的 dry-run**（只跑 dev 集 `docs/llm_dev_set.csv`、不碰評估集；輸出 `outputs/e5_dryrun/`）只用來確認流程，不算 E5 結果
+- **伺服器 dry-run 結果**（2026-12-21 20:19，`e5_run.py --machine server-dryrun --dry-run` → `outputs/e5_dryrun/`）：鎖定核對通過（評估集 `ca7ce059…`、sentence.py `48a28e2a…`）；
+  dev 20 組全部通過 §7.1、重試 0、退回 0、英文與期望完全相同 19，評分表正常產生 → 流程可用。只跑 dev 集，評估集只做 sha256 核對、沒有送進模型
+  - 照實記錄：原本要讓 Ollama 只用 CPU（`CUDA_VISIBLE_DEVICES=""`），但伺服器的 Ollama 0.34.4 開著 Vulkan 後端，繞過了這個設定，
+    **實際在 GPU 0（RTX 4000）上跑了約 17 秒**（3.2 GiB）；當時 GPU 0 上沒有使用者的程序，沒碰 GPU 1。跑完已卸載模型、關掉 `ollama serve`。
+    之後要讓伺服器 Ollama 只用 CPU，需另外關掉 Vulkan（例如 `OLLAMA_VULKAN=0`，未驗證）
+- 筆電要同步的檔案：伺服器 `outputs/e5_laptop_code/`（`scripts/e5_run.py`、`e5_score.py`、`src/aslcv/sentence.py`、`docs/llm_eval_set.csv`、`llm_dev_set.csv`、`tests/test_e5.py`，
+  取自本分支），sha256 清單 `outputs/e5_laptop_code/outputs/e5_manifest.sha256`
