@@ -2985,6 +2985,20 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
   `python scripts/lattice_eval.py --lattices docs/lattice_latency_set.json --llm-model qwen3.5:4b --llm-url http://localhost:11435 --tag ssh_qwen3.5-4b`
 - 量完把 `outputs/lattice/runs_lattice_latency_set_*.jsonl` rsync 回伺服器（只有合成 lattice 的結果）
 
+### MacBook Air qwen3.5:4b 延遲集（2026-12-21 送回）：**量測失敗，沒有延遲資料**
+
+- 檔案：`outputs/lattice/runs_lattice_latency_set_air_qwen3.5-4b.jsonl`（12/21 19:54 rsync 回伺服器；backend `ollama:qwen3.5:4b@http://127.0.0.1:11434`、prompt `lattice-v3`）
+- **20/20 筆都是連線錯誤**：`URLError(ConnectionRefusedError(61, 'Connection refused'))`，每筆約 0.0001 秒、`attempts = 0`、沒有任何候選 →
+  量的時候筆電上的 Ollama 沒有在跑（沒有 `ollama serve`），**沒有任何一筆送到模型**
+- 依 `lattice_eval.py` 的定義，連線錯誤不算延遲 → 能算延遲的 0 筆，**中位數／p90／最大、退回、重試都無法計算，無法依規則 3 判定**；
+  MacBook Air 選項的 qwen3.5:4b 仍是**待量**（這份檔案不採用，保留為紀錄）
+- 對照：伺服器本機 qwen3.5:4b（12/19，同一份延遲集、定版 v3）20/20 正常：1.44 / 2.80 / 3.25 秒，重試 4 個 lattice（各重試 1 次）、退回 3 個
+- 這只影響「Groq 斷線時的備案」：#25 的組內決定（主後端 Groq qwen/qwen3.8-27b）不變；qwen3.5:4b 依規則 2 本來就不推薦 lattice，
+  就算之後量到通過延遲上限，也只當備案
+- 重量（MacBook Air，插電、關掉其他程式）：先開 Ollama（`ollama serve` 或打開 Ollama app），確認 `ollama list` 有 qwen3.5:4b，再
+  `python scripts/lattice_eval.py --lattices docs/lattice_latency_set.json --llm-model qwen3.5:4b --tag air_qwen3.5-4b`；
+  跑之前把這份失敗的檔案改名（例如加 `_connrefused`）避免被覆蓋或混淆
+
 ## 補登記：gpt-oss:120b 加入 dev 比較（只當參考）（2026-12-19，使用者決定；登記時間以本節的 commit 時間為準，在下載與跑 120b 之前）
 
 - 背景：Groq 選項依規則 3 只有 qwen/qwen3.8-27b 通過延遲上限；gpt-oss-120b 在 Groq 的 p90 3.42 秒（3 題重問造成）不通過，而且依資料規則 dev lattice 不能送 Groq，
@@ -3089,3 +3103,11 @@ README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）�
 - `demo.py --model-set v2` 原本顯示前 5 名、按 1～5 確認；改成與 v1 相同：**前三名、選 1/2/3**（手勢本來就只有 1/2/3 根手指）
 - **不影響登記的評估**：v2-2000 的主要結果（3 次中至少 2 次在前 5 名）由 `scripts/v2_verify_eval.py` 從錄影重算，不經過 demo；最終 session 全程不顯示辨識結果
 - 合併 master 時，UI 的前三名卡片改成依 `st.k` 畫（目前都是 3），按鍵說明也照數量列出
+
+## 資料規則偏離：WLASL 參考影片截圖上傳到雲端工作區（2026-12-20 22:50，照實記錄；2026-12-21 寫）
+
+- **發生了什麼**：Claude（雲端對話）為了檢查參考影片拼接時加上的字幕，把 **1 張 WLASL 參考影片的截圖**（寬 320 像素，**含人臉**）上傳到雲端工作區；
+  發現後立刻刪除，**沒有開啟**
+- **違反的規則**：CLAUDE.md「資料授權：WLASL 為 C-UDA，只限學術用途、只給專案成員；webcam 錄影有人臉。`data/`、`models/`、`outputs/` 永遠不進 git、不上傳到任何外部服務」
+- **之後不再這樣做**：檢查影片或截圖內容一律在伺服器或筆電本機處理，不上傳到任何雲端工作區或外部服務；需要人看的，由組員在本機看
+
