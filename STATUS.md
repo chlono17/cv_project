@@ -5,6 +5,18 @@
 講解文件（給組員）：https://claude.ai/artifact/CZzV5sLUv8wtgKYPGiEjeN（需先從 Share 分享）
 **期末報告草稿：`docs/report_draft.md`；文件索引：`docs/INDEX.md`（2026-12-04 新增）。做報告或簡報先讀這兩份。**
 
+## 命名對照（2026-12-20 加；之後一律用這兩個名稱）
+
+現在有兩個不同的「v2」，容易混淆：
+
+| 名稱 | 是什麼 | 相關段落 |
+|---|---|---|
+| **v2-2000** | 2000 詞模型（WLASL 全部詞，詞彙規模實驗訓練的模型），與它的 webcam 隨機 50 詞驗證；demo 用 `--model-set v2` | 「v2-A 詞彙規模」「v2 webcam 驗證：事先登記」 |
+| **v2-MSASL** | 加入 MS-ASL 訓練資料的 30 詞候選模型（設定與 v1 相同，只多了資料） | 「MS-ASL 資料擴充（30 詞）：事先登記」與其結果 |
+
+- **v1** = 9/27 凍結的部署模型（30 詞），demo 預設用它；v2-2000、v2-MSASL 都不改 v1
+- 舊段落的文字是歷史紀錄，**沒有改寫**；只在上表兩個主要段落的標題後面加了括號標示
+
 ## 一句話現況
 
 Transformer 比劃者獨立預訓練進行中（約 14:30 完成，接著微調與巢狀選模）；RF/SVM（a2d 特徵）已完成；錄製工具、部署模型、webcam 評估與延遲腳本已就緒，等筆電上錄製。GRU 正式成績（固定 a2d）：30 詞 75.8 ± 0.3%、100 詞 66.5 ± 0.5%。
@@ -1891,6 +1903,525 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
 - 每次結束後由引導程式詢問備註，存到 `outputs/x7/notes.csv`（取代手寫記事本）
 - 每次開 demo 前都看一次參考影片，等於每句之前都有提示；這對一步、兩步兩種模式相同，不影響兩者的比較，報告照實寫
 
+## v2-A 詞彙規模（WLASL100→300→1000→2000）：事先登記（夜間自動執行，使用者 2026-12-15 01:46 同意；登記時間以本節的 commit 時間為準，在寫訓練程式、跑任何訓練或評估之前）
+
+**性質：v2 分析。v1（凍結的部署模型、`models/pretrain`、`models/final`、`data/reference`、session B、決策規則）完全不動；不跑 session B、不跑 `docs/llm_eval_set.csv`。**
+新模型存 `/home/chuyi/cv_project/models/v2/vocab_scale/`，輸出 `/home/chuyi/cv_project/outputs/vocab_scale/`（都不進 git）。test 只用在最後報告，不依 test 結果調任何設定。
+
+### 登記內容（照抄使用者同意的 prompt §6 A）
+- 階梯：官方 WLASL100、300、1000、2000（扣掉缺片，報告時註明不是完整 benchmark）
+- 模型：與 v1 相同的 a2d 特徵、GRU 256、Transformer 128，兩者 softmax 平均；超參數沿用 scripts/train_final.py 與 STATUS.md 記載的 v1 設定，找不到明確設定的寫進登記並標「本次訂定」
+- 預訓練：300、1000、2000 不用原預訓練（原預訓練用的是 100 詞以外的詞，和這些詞重疊）；100 跑兩組：不預訓練、沿用 models/pretrain（和 v1 對照）
+- 切分：官方 train/val/test；val 只用於 early stopping；只在 test 報告
+- 指標：per-instance top-1/5/10、per-class top-1、每個詞的 test 準確率；多個 seed 時報平均與範圍，只有 1 個 seed 時註明
+- 可驗證詞：官方 test ≥1、train ≥3、≥2 位 signer，且在已訓練的最大一階 test 上前 5 名命中；資料不夠的詞列為「資料上無法驗證」並寫原因
+- 動作幅度：每支影片手腕（左右手取較大）每幀位移總和 ÷ 肩寬，每詞取中位數；分析動作幅度與每詞準確率的關係（Spearman 相關，以及分五組的準確率），也看影片數分組的準確率
+- 執行順序（時間不夠從後面放棄）：時間估計（WLASL100 上 GRU、Transformer 各 1 epoch，只量秒數）→ 100 不預訓練 seed 0 → 300 seed 0 → 1000 seed 0 → 2000 seed 0 →
+  100 原預訓練 seed 0 → 100、300 不預訓練 seed 1、2 與 100 原預訓練 seed 1、2 → 1000、2000 seed 1、2
+
+### 細節（v1 沒有明確設定、或與 v1 不同之處）
+- **詞表與影片**：WLASL_v0.3.json 的詞順序前 N 個（官方子集定義）；影片 = `data/meta/wlasl2000_hf.csv` 中有關鍵點檔 `data/keypoints/<id>.npz` 的（缺片見 `data/meta/missing.txt`）；切分、signer 用官方欄位
+- **特徵與增強**：`FEATURE_SETS["a2d"]`、32 幀；每支影片 10 個增強版本（同 v1 `load_augmented` 的演算法，增強亂數 seed 0，所有 seed 共用）
+- **不預訓練**（100、300、1000、2000）：`TorchModel` 預設值 = 150 epoch、lr 1e-3、batch 32、AdamW（weight decay 1e-2）、OneCycle、label smoothing 0.1；
+  GRU hidden 256、2 層；Transformer d_model 128、4 層（= v1 `ablation3d.py --no-pretrain` 的路徑）。
+  v1 只跑過 GRU 不預訓練，**Transformer 不預訓練沿用同一路徑（lr 1e-3、150 epoch）：本次訂定**
+- **100 原預訓練**：`models/pretrain/rest_a2d_h256e60.pt`、`rest_a2d_tf128e60.pt`（v1 官方切分用的一般版），微調 encoder 0.3 倍學習率、100 epoch、Transformer lr 5e-4（同 v1）
+- **early stopping（本次訂定）**：v1 是固定 epoch、官方切分用 train+val 一起訓練；這次只用 train 訓練，每個 epoch 結束在 val 上算 top-1（同分取 val loss 較低者），
+  保留 val 最好的那個 epoch 的權重；OneCycle 排程仍以上面的最大 epoch 數計算，不提早中止。
+  因此 100 詞原預訓練的數字和 v1 官方切分（71.3／69.0，train+val 訓練、固定 epoch）**不能直接比**，報告時註明
+- **seed**：seed 決定初始化與 batch 順序（同 v1）；機率平均 = 兩個模型各自 val 最佳權重的 softmax 相加除以 2，不另調權重
+- **指標**：只在官方 test（有關鍵點的影片）上算。per-instance top-1/5/10；per-class top-1 = 有 test 影片的詞，各詞 test 準確率的平均；
+  每個詞的 test 準確率另存 csv。主要看機率平均，GRU、Transformer 單獨也列
+- **可驗證詞（「前 5 名命中」的定義：本次訂定）**：在已訓練的最大一階（seed 0，機率平均）上，該詞的 test 影片有 ≥ 50% 在前 5 名（只有 1 支時必須命中）。
+  資料條件（test ≥1、train ≥3、全部可用影片中 ≥2 位 signer）不符的詞列為「資料上無法驗證」並寫原因；資料條件符合但前 5 名未過的另列「模型未命中」
+- **動作幅度（本次訂定的細節）**：手腕用 **Pose 的左右手腕（landmark 15、16）**，不用 Hands 的手腕點——快速動作時 Hands 常漏抓，用它會讓大動作詞的幅度被低估，
+  而這正是要研究的情況（Pose 偵測率 99.7%）；座標乘回長寬比（x × 寬／高），裁掉頭尾休息幀（同 `preprocess` 的 trim：手出現區段前後各 2 幀），
+  Pose 缺的幀線性補值；每隻手算相鄰幀位移的總和，兩手取較大，除以肩寬（整段肩寬中位數）。每詞取全部可用影片（不分切分）的中位數
+- **幅度與影片數分析**：用已訓練的最大一階（有多個 seed 時另列 seed 平均）、機率平均；有 test 影片的詞：
+  Spearman（詞的幅度 vs 詞的 test 準確率，列 ρ、n、p 值只供描述）；依幅度五等分，各組合併的 per-instance test top-1；
+  依可用影片數分組（1、2、3–4、5–9、≥10 支）各組的 per-instance test top-1
+- 檢查：train 與 test 的 video_id 不重疊；100 原預訓練的預訓練詞與 100 詞不重疊（v1 已確認），結果異常高時再查 signer 重疊並照實寫
+- 每支模型存 `models/v2/vocab_scale/<階>_<pt|nopt>_<gru|tf>_seed<k>.pt`（state_dict、arch、mu/sd、詞表、最佳 epoch）
+
+### v2-A 結果（2026-12-15 03:02～04:44 CST，`scripts/vocab_scale.py` → `outputs/vocab_scale/summary.txt`、`summary_ladder.csv`、`runs.csv`；夜間佇列 `scripts/overnight_queue.py`）
+
+- **一句話**：詞越多越難認——機率平均 top-1 從 100 詞 68% 降到 2000 詞 33%；但 top-10 在 2000 詞仍有 75%（正確答案多半在前 10 名內）。
+  動作幅度和每詞準確率幾乎無關（ρ ≈ 0.05）；影片少（3–4 支）的詞明顯較差。
+- 全部依登記執行：每階 3 個 seed（0、1、2）都跑完，沒有失敗、沒有重跑、沒有 OOM；模型 30 個存在 `models/v2/vocab_scale/`
+
+| 階（官方子集，扣缺片） | 訓練／test 支數 | 機率平均 top-1（3 seed 平均，範圍） | top-5 | top-10 | per-class top-1 | GRU top-1 | Transformer top-1 |
+|---|---|---|---|---|---|---|---|
+| WLASL100 不預訓練 | 744／100 | 68.3（67.0–69.0） | 87.7 | 91.7 | 71.0 | 64.3 | 63.3 |
+| WLASL100 原預訓練 | 744／100 | 69.7（65.0–72.0） | 91.3 | 93.0 | 72.8 | 68.7 | 66.3 |
+| WLASL300 | 1,877／316 | 58.3（57.9–58.9） | 81.1 | 87.1 | 61.3 | 53.0 | 58.2 |
+| WLASL1000 | 4,955／935 | 45.1（44.3–46.6） | 72.6 | 80.8 | 46.7 | 38.2 | 44.9 |
+| WLASL2000 | 8,243／1,404 | 33.0（32.7–33.5） | 66.5 | 75.1 | 33.8 | 24.7 | 34.0 |
+
+- 不預訓練時，詞越多 Transformer 相對 GRU 越好（100 詞 −1.0、2000 詞 +9.3 點）；機率平均在 300 詞以上和 Transformer 單獨差不多
+- 100 詞原預訓練 vs 不預訓練：+1.4 點，但 test 只有 100 支、seed 間差到 7 點 → **這個樣本量無法判斷**預訓練有沒有幫助
+- 和 v1 官方切分（GRU 71.3、Transformer 69.0）不能直接比：這次 val 只用來挑 epoch、沒有拿來訓練（登記時已說明）
+- **文獻對照**（文獻用完整資料，這裡只有 49～56% 的影片，只能大略對照）：SPOTER 100 詞 63.2% vs 68.3%；SPOTER 300 詞 43.8% vs 58.3%；
+  Pose-TGCN 2000 詞 top-10 約 62.6% vs 75.1%。數字偏高，依登記檢查外洩（下一點）；另一個可能是缺掉的影片本身比較難（例如解析度差、已下架的來源），這個無法從現有資料判斷
+- **外洩檢查**（`scripts/vocab_leak_check.py` → `leak_test_dup.csv`、`leak_summary.txt`）：train/test 的 video_id 不重疊；
+  test 影片與某支 train 影片**同一個來源 url 且同一個詞**的：100 詞 1 支、300 詞 2、1000 詞 2、2000 詞 4，排除後 top-1 變化 ≤ 0.3 點 → 不是成績偏高的原因。
+  另外發現 test 與 train **關鍵點完全相同但標成不同詞**的影片（2000 詞 122 支）：同一支來源影片被標成多個詞、HF 版沒有依 frame_start/end 裁切，屬標註雜訊，會讓成績偏低（排除同 url 全部後 2000 詞 33.0 → 36.4）
+- **可驗證詞**（WLASL2000，seed 0 機率平均；`verifiable_words_2000.csv`）：可驗證 778 詞、模型未命中 268、資料上無法驗證 954
+  （原因可重複：test 0 支 820、train < 3 支 206、signer < 2 位 15）。WLASL100 內：可驗證 64、未命中 7、資料不足 29。
+  demo 核心詞：go、who、like、doctor、pizza、want 可驗證；what 未命中（前 5 名 1/3）；mother、school、need 官方 test 沒有可用影片
+- **動作幅度 vs 每詞準確率**（WLASL2000，有 test 的 1,180 詞）：Spearman ρ = 0.046（seed 0）／0.055（3 seed 平均），接近 0 → 大動作的詞**沒有**比較難。
+  幅度五等分（小→大）top-1：29.2、28.6、38.1、31.4、37.7%（每組 265～291 支 test，95% CI 寬約 ±5 點），最大組並不比最小組差
+- **影片數 vs 準確率**：可用影片 3–4 支的詞 18.5%（130 支 test，CI 12.7–26.0%）、5–9 支 34.3%（1,133 支）、≥10 支 36.8%（136 支）；2 支的只有 5 支 test、全錯。
+  影片太少的詞明顯較差，和 X10 學習曲線「還在上升」一致
+- **偏離與補充**：(1) 增強亂數改成每支影片各自一條（seed 0 + video_id），才能平行產生，演算法不變；
+  (2) 佇列的輕量模式判斷原本會把 session 自己的監控指令當成 agents.py，使用者程式 02:44 結束但佇列 02:59 才開工（02:54 修正，commit `bcd4771`）；
+  (3) worktree 放在 `/home/chuyi/overnight_1215_worktrees/`（不在 runner 的 session 資料夾，避免 session 結束被清掉）；
+  (4) 外洩檢查是額外補做的（依 prompt §10「結果異常時檢查外洩」），不改登記的指標
+
+## v2-B YOLO 能不能救回 MediaPipe 掉幀：事先登記（夜間自動執行，使用者 2026-12-15 01:46 同意；登記時間以本節的 commit 時間為準，在任何訓練或評估之前）
+
+**性質：v2 分析。v1（凍結的部署模型、`models/pretrain`、`models/final`、`data/reference`、session B、決策規則）完全不動；不改 aslcv 環境。**
+YOLO 用另建的 conda 環境 `~/.conda/envs/aslcv-yolo`；模型存 `/home/chuyi/cv_project/models/yolo/`，輸出 `/home/chuyi/cv_project/outputs/yolo_eval/`，
+Hand Keypoints 資料集在 `/home/chuyi/datasets/hand-keypoints/`（都不進 git、不上傳；不開 W&B、Hugging Face、Ultralytics Platform/HUB）。
+
+### 登記內容（照抄使用者同意的 prompt §6 B）
+- 不做「YOLO 直接辨識手語」（YOLO 一次看一張圖，手語是時間序列），只在報告中說明原因
+- 模型：Ultralytics YOLO26n-pose，從官方 pose 權重開始，在 Hand Keypoints 資料集上訓練，imgsz 640；訓練最晚 07:00 結束（用 Ultralytics 的 time 參數，或依第一個 epoch 的時間推算 epochs）；驗證集只用來選最後的權重。時間有剩才訓練 YOLO26s-pose
+- 評估影片：依 A 線的動作幅度定義，從 WLASL100 選幅度最大的 10 個詞（一定包含 pizza；pizza 不在 WLASL100 就額外加入）和幅度最小的 10 個詞，每詞最多 5 支影片。需要原始影片；找不到 WLASL 原始影片就改用 data/reference 的影片（只讀）並註明
+- MediaPipe：照 v1 設定（src/aslcv/keypoints.py），在 aslcv 環境跑
+- 指標 1 掉幀救回率：某隻手在第 t 幀 MediaPipe 沒抓到，但前、後 2 幀內都有抓到 → 視為「手應該在」，用前後幀內插手腕位置；YOLO 在該幀有偵測、且手腕點距內插位置 ≤ 1 個手掌長（手腕到中指根部，取前後幀平均）→ 算救回。報告救回率與 95% Wilson 信賴區間、樣本數
+- 指標 2 動作模糊耐受度：從 MediaPipe 雙手都抓到的幀抽樣，沿手的移動方向加合成動作模糊（核長 0、9、17、25、33 像素），比較兩者偵測率隨模糊下降的情形；關鍵點誤差以手掌長正規化，參考答案是各自在未模糊幀的結果
+- 指標 3 一致性：兩者都抓到的幀上，YOLO 與 MediaPipe 21 點的中位誤差（手掌長正規化）
+- 指標 4 速度：只在 GPU 0 完全沒有工作時量（第一次完全空閒時，最晚 08:30～08:45），batch 1、暖機 20 幀、量 200 幀，GPU 與 CPU 各一次
+- 判定（事先寫死）：救回率 ≥ 50% 且信賴區間下界 ≥ 30%，同時一致性中位誤差 ≤ 0.2 手掌長 →「值得在 v2 用 YOLO 補關鍵點」；救回率信賴區間上界 < 30% →「不值得」；其他 →「無法判斷，需要人工標註」
+- 人工標註今晚不做：抽 200 幀（掉幀、快速、模糊、正常各 50），存清單並寫一支本機標註小工具，等使用者白天標
+
+### 細節（本次訂定）
+- **環境隔離**：Ultralytics 設定檔用 `YOLO_CONFIG_DIR=/home/chuyi/cv_project/models/yolo/config`（不寫使用者家目錄的全域設定），裝完立刻 `yolo settings sync=False`；
+  datasets_dir、runs_dir、weights_dir 都設到上面的位置。安裝前後各存一次 aslcv 的 `pip freeze`，有任何不同就停止 B 線
+- **訓練**：`yolo26n-pose.pt` → `hand-keypoints.yaml`（Ultralytics 官方，21 點，點的順序與 MediaPipe 相同）；imgsz 640；其餘超參數用 Ultralytics 預設；
+  `time` = 開始時距 07:00 的小時數減 10 分鐘（含驗證與存檔的餘裕）；workers ≤ 8；GPU 記憶體不足時 batch 減半重試一次；
+  最後權重 = Ultralytics 依驗證集 fitness 選的 `best.pt`（驗證集只做這件事）。
+  **已知偏誤**：Hand Keypoints 的標註本身是用 MediaPipe 產生的，YOLO 學的是「MediaPipe 會怎麼標」：指標 3（一致性）對 YOLO 有利，
+  且 MediaPipe 抓不到的手（快速、模糊）在訓練資料裡可能本來就少——這正是要測的，報告照實寫
+- **評估影片**：詞的幅度用 A 線定義（Pose 手腕、裁休息幀、÷ 肩寬、每支影片兩手取大、每詞取中位數），在 WLASL100 全部可用影片上算；
+  幅度最大 10 詞（pizza 不在其中就加成第 11 個）、最小 10 詞；每詞取有原始影片（`data/raw/hf_wlasl`，只讀）且有關鍵點的影片，依 video_id 排序取前 5 支（不看任何偵測結果）
+- **MediaPipe**：用 `src/aslcv/keypoints.py` 的 `Extractor`（VIDEO 模式，同 v1）在 aslcv 環境對評估影片重跑，與 `data/keypoints/` 既有檔核對；
+  若到時仍是輕量模式不能跑 MediaPipe，改用 `data/keypoints/` 既有的同設定輸出並註明
+- **YOLO 推論**：每幀單獨推論，imgsz 640、conf 0.25（Ultralytics 預設）；有框就算「有偵測」，手腕 = 第 0 點，不看點的信心值
+- **指標 1 細節**：手的身分用 MediaPipe 的 slot（Left／Right 標籤）；「前、後 2 幀內」= t−1 或 t−2 有抓到、且 t+1 或 t+2 有抓到，各取離 t 最近的一幀做線性內插；
+  手掌長用這兩幀的像素長度平均；該幀任一個 YOLO 框的手腕點在 1 個手掌長內就算救回。全部影片的全部幀都算（不裁休息幀）。
+  另外分列大幅度組、小幅度組、pizza
+- **指標 2 細節**：每支影片從 MediaPipe（VIDEO 模式）雙手都抓到的幀中隨機抽最多 3 幀（seed 0）；移動方向 = 兩手中位移較大那隻手的手腕從 t−1 到 t+1 的方向
+  （位移 < 1 像素時用水平方向）；模糊 = 該方向長度 k 的線性核、整張圖卷積。每張圖都單獨偵測：MediaPipe 用同一個模型檔的 IMAGE 模式（`num_hands=2`，
+  獨立的單張圖不適合用帶追蹤的 VIDEO 模式），YOLO 同上。偵測率 = 抓到的手數（最多 2）／2，列 Wilson 信賴區間與樣本數；
+  關鍵點誤差 = 與自己在 k=0 結果配對（手腕最近）後 21 點距離的中位數 ÷ 自己 k=0 的手掌長，只算 k=0 有抓到的手
+- **指標 3 細節**：影片幀上 MediaPipe（VIDEO 模式）有抓到的每隻手，配對該幀手腕最近的 YOLO 框；21 點距離的中位數 ÷ MediaPipe 手掌長；
+  報告全部手的中位數、四分位距與樣本數
+- **指標 4 細節**：GPU 0 沒有任何程序時才量（量之前看 `nvidia-smi`）；用評估影片的幀；YOLO GPU、YOLO CPU（torch 執行緒 8）、MediaPipe CPU（Hands、Hands+Pose，VIDEO 模式同部署）；
+  batch 1、暖機 20 幀、量 200 幀，列每幀毫秒的中位數與平均。若訓練好的權重還沒有，就先用官方 `yolo26n-pose.pt`（架構相同，只差輸出點數）量並註明，有空閒時再用訓練後權重量一次
+- **判定用的數字**：指標 1 的全部掉幀（不分組）救回率與 Wilson 95% 信賴區間、指標 3 的全部中位誤差；大／小幅度組、pizza 只描述。
+  有 YOLO26s 時以 YOLO26n 為主要判定（登記的主要模型），26s 只描述
+- **人工標註清單**：掉幀（指標 1 的實例）、快速（MediaPipe 手腕每幀位移最大的幀）、模糊（Laplacian 變異數最低的幀）、正常（雙手都抓到、位移與模糊都在中位數附近）各 50 幀，
+  seed 0 抽樣、每支影片每類最多 2 幀；幀圖與清單存 `outputs/yolo_eval/annotate/`（有人臉，不進 git）；本機標註工具 `scripts/annotate_hands.py`
+
+### v2-B 結果（2026-12-15，`scripts/yolo_metrics.py` → `outputs/yolo_eval/n640/summary.txt`、`metric1_instances.csv`、`metric2.csv`、`metric3_hands.csv`；速度 `outputs/yolo_eval/speed.csv`）
+
+- **一句話：依登記規則判定「不值得」在 v2 用 YOLO 補關鍵點。** MediaPipe 漏抓的幀，YOLO 只救回 9.9%（30/302，95% CI 7.0–13.8%，上界 < 30%）。
+  而且 YOLO 在這些手語影片上連 MediaPipe 抓得到的手都只抓到約三分之一，模糊時也掉得比 MediaPipe 更快
+- 時間軸：GPU 0 在 02:44 空出（使用者 agents.py 結束），佇列 02:59 開工（佇列判斷 bug 晚了 15 分鐘，見 v2-A 結果的偏離）；
+  YOLO26n-pose 訓練 03:01～06:51（time 參數 3.82 小時，70 epoch）；推論與指標 06:52～06:55；速度量測 02:59 與 06:55
+- 訓練結果（Hand Keypoints 驗證集，只用來選 best.pt）：框 mAP50-95 0.893、關鍵點 mAP50-95 0.796
+- 評估影片：WLASL100 幅度最大 10 詞 + pizza（pizza 幅度 2.16，不在最大 10 詞內，依登記加成第 11 個）、最小 10 詞，每詞 5 支，共 105 支（全部有原始影片，不需要用 `data/reference`）。
+  MediaPipe 在 aslcv 環境用 `keypoints.py` 重跑，與 `data/keypoints/` 核對：幀數全部相同、偵測有無一致 98.3～100%（平均 99.98%）
+
+| 指標 | 結果 | 樣本數 |
+|---|---|---|
+| 1 掉幀救回率（全部，判定用） | **9.9%**（95% CI 7.0–13.8%） | 302 個掉幀（79 支影片） |
+| 　大幅度組／小幅度組／pizza | 9.5%（6.2–14.4）／10.8%（6.1–18.3）／12.5%（2.2–47.1） | 200／102／8 |
+| 　該幀 YOLO 有任何偵測 | 25.2%（20.6–30.4%） | 302 |
+| 3 一致性：21 點中位誤差（手掌長，判定用） | **0.303**（四分位 0.168–0.657）；手腕 0.235 | 1,894 隻手‧幀 |
+| 　大幅度組／小幅度組／pizza | 0.220／0.350／0.203 | 707／1,187／50 |
+| 　MediaPipe 抓到的手中 YOLO 也抓到 | 32.7%（31.5–33.9%） | 5,795 |
+| 2 偵測率，模糊核長 0／9／17／25／33 | MediaPipe 91.9／75.0／59.0／48.8／41.3%；YOLO 27.3／16.9／12.2／8.4／5.5% | 每格 344 隻手（172 幀） |
+| 2 關鍵點誤差（對自己未模糊的結果） | MediaPipe 0.058／0.087／0.113／0.138；YOLO 0.041／0.066／0.098／0.096 | 只算有抓到的手 |
+| 4 速度（batch 1、每幀中位數 ms） | YOLO26n GPU 7.8、CPU 34.6；MediaPipe Hands 39.4、Hands+Pose 77.3（06:55，訓練後權重） | 200 幀 |
+| 4 速度（第一次，官方權重） | YOLO26n GPU 8.2、CPU 34.0；MediaPipe Hands 29.7、Hands+Pose 53.4（02:59） | 200 幀 |
+
+- 判定：救回率 CI 上界 13.8% < 30% → **「不值得」**（一致性 0.303 也超過 0.2 的門檻）
+- 為什麼這麼差（檢查過、不是程式錯誤；只描述，沒有改任何設定）：各解析度的影片都一樣低（288×192 到 1920×1080，YOLO 每支影片平均每幀 0～0.53 個框、整體 0.32 個；MediaPipe 整體每幀 0.90 隻手，含頭尾休息幀），
+  有偵測時信心中位數只有 0.45。最可能是**資料差異**：Hand Keypoints 多是手部近拍，WLASL 是上半身、手小且常和臉、身體重疊。
+  指標 2 也一樣：有抓到時 YOLO 的點和自己一致，但模糊後抓到的比例掉得比 MediaPipe 快
+- 對「pizza 這類大動作詞難認」的意義：(1) A 線的幅度定義下 pizza 其實**不是大動作詞**（2.16，WLASL100 中偏小）；
+  (2) 大幅度組的掉幀救回率和小幅度組一樣低（9.5% vs 10.8%），YOLO 救不回快速動作的掉幀；
+  (3) A 線 2000 詞上動作幅度和每詞準確率幾乎無關（ρ ≈ 0.05）。所以 pizza 難認比較不像是「動作大、關鍵點掉了」，要從別的方向找原因（例如手形、和 candy／yes 的相似）
+- 不做「YOLO 直接辨識手語」：YOLO 一次只看一張圖，手語的意思在連續的動作裡（例如 want 和 what 手形相近、靠動作區分），單張圖無法表達時間序列
+- **沒做的**：YOLO26s-pose（登記 26n 的 time 用到 06:50，26s 來不及在 07:00 前訓練，佇列依規則標「未執行」）；人工標註（依登記今晚不做）
+- 人工標註清單已備好：`outputs/yolo_eval/annotate/frames.csv` 與 200 張幀圖（掉幀、快速、模糊、正常各 50；有人臉，不進 git）；
+  工具 `scripts/annotate_hands.py`（本機視窗：點手腕、再點中指根部；Enter 存、0 沒有手、x 看不清楚）。
+  依判定規則，結果已經是「不值得」而不是「無法判斷」，標註不是必要的；要不要標由使用者決定
+- **偏離與補充**：(1) 模糊測試的 MediaPipe 用 IMAGE 模式（登記時已寫）；(2) 模糊圖的「模糊」類標註幀用手腕附近的 Laplacian 變異數相對同一支影片的中位數來挑（影片畫質差很多）；
+  (3) 指標 3 的配對是一對一貪婪配對（手腕最近的先配），避免兩隻 MediaPipe 手配到同一個 YOLO 框；
+  (4) 速度量測時伺服器 CPU 負載約 31～35（其他使用者的程式），CPU 數字兩次差到 30～45%，只能當大概；GPU 量測前 GPU 0 沒有任何程序；
+  (5) 06:55 指標出來之前，曾用訓練中途的權重在 3 支影片上測試程式能不能跑完（暫存資料夾、沒看數字、已刪除）
+- aslcv 環境：安裝 aslcv-yolo 前後 pip freeze 完全相同（`outputs/yolo_eval/aslcv_freeze_before.txt`、`aslcv_freeze_after.txt`）；
+  Ultralytics 設定在 `models/yolo/config`（sync=False、整合功能全關），沒有上傳任何東西
+
+## webcam 稽核：大動作詞在 webcam 上是否比較難（2026-12-15，`scripts/webcam_audit.py` → `outputs/webcam_audit/summary.txt`、`words.csv`、`clips.csv`）
+
+**性質：探索性分析，沒有事先登記；只讀檔、只用 CPU，不改任何模型或設定。** 資料只用 session A（驗證集，伺服器 mediapipe 1.0.1 重抽的 150 段），
+不用 session B（最終測試）；X7 只有詞序列記錄、伺服器上也還沒有，所以沒用。v1 凍結模型（sha256 核對）重算的名次與 `eval_chuyi_A.csv` 150/150 段相同。
+
+- **量測上的發現**：夜間 v2-A 的幅度定義（Pose 手腕、缺的幀補值）**不適合 webcam**：筆電畫面只到胸口，沒在比的手放在畫面外時，
+  MediaPipe Pose 仍會外推一個會晃的手腕位置，幅度被灌大（例 TELL：webcam 6.58 vs WLASL 0.64）。
+  另做「看得見的手腕」版（Pose visibility ≥ 0.5、在畫面內、只累加相鄰兩幀都看得見的位移），兩種都列，以它為主
+- **使用者比得比較大、比較快嗎？看不出來，反而比較小、比較慢**：看得見版的幅度比（webcam ÷ WLASL，每詞中位數）30 詞中位數 0.67、只有 5/30 詞 > 1；
+  速度比中位數 0.50、1/30 詞 > 1。限制：webcam 畫面較窄，手舉起前、放下後的路徑在畫面外看不到，會讓 webcam 偏小，兩邊不完全可比
+- 偵測與切段：裁切後至少一隻手的偵測率中位數 0.93；偵測到的手貼到畫面邊緣（2% 內）的幀平均 7%；
+  第一幀就有手（開頭可能切到）8/150 段、最後一幀還有手 12/150 段（DOG 各 3/5 段）
+- **每詞 top-1 與各因素**（Spearman，bootstrap 95% CI，30 詞；**CI 都很寬，不能說沒有關係**）：
+  webcam 幅度 +0.12（−0.25～+0.44）、WLASL 幅度 +0.01（−0.34～+0.35）、速度比 −0.10（−0.46～+0.29）、手部偵測率 −0.19（−0.55～+0.20）、
+  手貼邊 +0.20（−0.24～+0.60）、開頭可能切到 −0.36（−0.66～+0.03）、雙手偵測率 +0.34（+0.00～+0.62，雙手詞較好認）。
+  這個樣本量下，**沒有證據顯示大動作或快動作的詞在 webcam 上比較難**
+- **PIZZA**（top-1 0/5、前三名 4/5，最常被認成 NO）：資料支持的可能原因只有一個——**手常跑到畫面邊緣**：
+  偵測到的手貼邊的幀 22%、主手 Pose 手腕在畫面外 21%，**兩項都是 30 詞中最高**；偵測率 0.91（第 5 低）。
+  它的動作並不大（看得見版幅度比 0.70，30 詞中第 20 小）、也不快（速度比 0.79），開頭結尾都沒切到。
+  「手跑出畫面 → 關鍵點不完整」是可能原因，但 30 詞、每詞 5 段只能描述，不能確認因果；手形相似（P 手形 vs NO、CANDY）也沒有排除
+
+## v2-B 人工標註搬到筆電（2026-12-15）
+
+- `scripts/annotate_hands.py` 改成筆電只要 opencv-python 就能跑（只用標準函式庫 + cv2），視窗自動縮放（原圖 288×192～1920×1080）
+- **盲標**：`--pack` 把 200 張圖改成匿名編號 a001～a200、順序打亂（seed 0），放到 `outputs/yolo_eval/annotation/`（images/、frames_blind.csv）；
+  分類對照表 `outputs/yolo_eval/annotate/key.csv` 只留在伺服器，標的人看不出哪張是 MediaPipe 掉幀，也看不到任何模型結果
+- 標完後在伺服器跑 `scripts/yolo_gt_eval.py --tag n640`（已寫好、**尚未執行**）：每個模型的真值偵測率、手腕誤差、多報，
+  以及掉幀類「手真的在嗎」與「真值版救回率」
+- 單元測試 `tests/test_annotate.py`（盲標打包、存檔與接續）
+- 同步（**在筆電上執行**；`at` 是筆電上連到伺服器的 ssh 別名，使用者 2026-12-15 更正）：
+  - 拿到筆電：`rsync -av at:/home/chuyi/cv_project/outputs/yolo_eval/annotation /Users/angelochen/cv_project/outputs/yolo_eval/`
+  - 標註：在 `/Users/angelochen/cv_project` 執行 `python outputs/yolo_eval/annotation/annotate_hands.py --dir outputs/yolo_eval/annotation`
+  - 標完送回：`rsync -av /Users/angelochen/cv_project/outputs/yolo_eval/annotation/annotations.csv at:/home/chuyi/cv_project/outputs/yolo_eval/annotation/`
+
+## v2 webcam 驗證：事先登記（= v2-2000）（使用者 2026-12-15 同意草稿並指定 A、B 與取景規則；登記時間以本節的 commit 時間為準，在抽樣、產生參考影片、錄任何 v2 影片之前）
+
+**問題**：v2 的 2000 詞模型在 WLASL 上「可驗證」的 778 個詞（`outputs/vocab_scale/verifiable_words_2000.csv` 中 status = 可驗證），
+換成使用者自己用 webcam 照參考影片比，**有多少比例認得出來**？
+**性質**：v2 分析。v1（`models/final`、30 詞、`data/reference`、session B、決策規則）完全不動；demo.py、webcam_record.py 不加新參數時行為與現在相同。
+錄製者是不會手語的組員、照參考影片模仿（同 session A/B）；結果代表「新手照參考影片比」，不能解讀成對 ASL 使用者的辨識率。
+
+### 1. 抽樣（本節 commit 之後才執行）
+- 母體：778 個可驗證詞，依 `gloss_idx`（WLASL 詞序）排序
+- 亂數：`numpy.random.default_rng(20261215)`，先 `permutation(778)`：前 50 個 = **正式詞**、第 51～60 個 = **備用詞**（依順序）、
+  第 61～65 個 = **練習詞**（不計分）；接著同一個亂數產生器再 `permutation(50)` 決定正式 session 的詞順序
+- 輸出：`docs/v2_verify_words.csv`（只有詞名、角色、順序，進 git）、`outputs/v2_verify/sample.csv`
+
+### 2. 參考影片（`scripts/make_reference.py` 的挑法；**val 優先**）
+- 每詞一支：**先在 val 影片中挑**，該詞沒有 val 影片才從 train 挑（val 沒有拿來訓練，只用來挑 epoch；train 影片模型看過，模仿它比可能偏高）
+- 挑法：寬 ≥ 480 優先，再取「至少一隻手」偵測率最高者，並列取解析度較高者；只看畫質與偵測率，不看辨識結果
+- 每詞在 `data/reference_v2/reference.csv` 記錄來源（val／train）；結果**另外分「val 參考」「train 參考」兩組報告**
+- 輸出 `data/reference_v2/<gloss>.mp4`、`<gloss>.npz`（關鍵點，自我檢查與筆電速度用）、`reference.csv`（不進 git）
+
+### 3. 替換規則
+- 只在**最終 session 開始之前**、而且只依參考影片本身判斷：參考影片看不清楚，或使用者無法照著比（需要道具、動作在畫面外、需要第二個人等）
+- 被換掉的詞依備用詞順序遞補，原因寫進 `outputs/v2_verify/replacements.csv`（詞、原因、時間）並記在 STATUS.md
+- 檢查方式：`v2_verify_run.py --review` 依序播 50 + 10 支參考影片，逐詞按 ok 或寫原因；這時看不到任何辨識結果
+- 備用詞用完仍不足 50 詞：照實報告實際詞數，不再抽
+
+### 4. 模型
+- 2000 詞、3 個 seed × GRU 256／Transformer 128，共 6 個模型的 softmax 平均（夜間 v2-A 的不預訓練模型，`models/v2/vocab_scale/`）；
+  啟動時檢查 sha256，不同就停止（`src/aslcv/v2.py`）
+
+| 檔案 | sha256 |
+|---|---|
+| 2000_nopt_gru_seed0.pt | 57c3f7de9080409e18e9dc47b124e9f4293f3a05d20852b41066e44457b33298 |
+| 2000_nopt_gru_seed1.pt | 4748a1ade721274bb6f3d4474b930025869176db65b1cdb4e7150a398f23b387 |
+| 2000_nopt_gru_seed2.pt | e1095bf91e4614b11b8437bb0c598b22064895fe59474492136f6034852cd79d |
+| 2000_nopt_tf_seed0.pt | dfd5894faa1d5089bab2155386dadaf24b21d7087c92bd152ebb0b069c4162c1 |
+| 2000_nopt_tf_seed1.pt | f2cb2c0c58739dad0c96e482c0284b6561809b34b47e0130c02d34bb43098d88 |
+| 2000_nopt_tf_seed2.pt | 0deb862f1ed32ea09b5b2686d335e7fd2bf00c4f94bd985d47dd271ae984e855 |
+
+- **主要結果：在 2000 詞裡選**。次要結果：只在 778 詞裡選（其他詞機率設 0 再正規化）
+- 官方 test 的參考數字（伺服器 CPU 重算，與夜間存的機率第一名 100% 一致；`outputs/v2_verify/test_describe.csv`；只用來描述，不拿來改設定）：
+  2000 詞裡選、全部 test（1,404 支）top-1 34.9%、top-5 69.5%；2000 詞裡選、只算 778 詞的 test（960 支）48.4%／89.0%；
+  只在 778 詞裡選（960 支）67.0%／94.4%。
+  **後兩者因選詞方式而偏高**：778 詞是依「seed 0 在這批 test 上前 5 名命中」挑出來的。webcam 上的次要結果（778 詞裡選）也照樣註明這一點
+
+### 5. 錄製（沿用 session A/B 的流程與切段方式）
+- 錄製者 chuyi、筆電內建鏡頭 `--camera 1`、1280×720
+- 切段（與 A/B 相同）：每一段開始前播參考影片；**空白鍵開始、比完再按一次結束**；以鏡頭原本的幀率存未翻轉的原始 .mp4 與每幀時間戳；
+  短於 1 秒、或預覽中偵測到手的幀不到 20% 的片段不存、提示重錄（rejects.csv）；r = 重錄上一段只用在操作失誤
+- 關鍵點（主要結果）：伺服器 mediapipe 1.0.1 從 .mp4 重抽，前處理與訓練相同；筆電即時的結果不用於評估
+- 每個詞：看參考影片（可重看）→ 練習（不錄、次數不限）→ 正式比 3 次（每次前都播參考影片）
+- 和 A/B 的差別（照實寫）：這次是 50 詞打亂、同一個詞連續比 3 次，3 次之間的相關會比 A/B 高
+- 顯示辨識結果：練習 session 顯示前 5 名（確認工具）；**最終 session 全程不顯示任何辨識結果**
+- **取景規則（新增；依據是 session A 的分析，不是 session B）**：`outputs/webcam_audit/` 顯示 PIZZA 等詞的手常跑到畫面邊緣。
+  練習 session 時用取景檢查（預覽畫出邊界，手碰到邊緣就提示，每段結束顯示手貼邊的幀比例）確認**雙手在整個動作中都在畫面內**；
+  不在就調整座位或鏡頭距離。確定後把位置（椅子與桌子的距離、鏡頭到身體的距離、螢幕角度等文字描述）寫進 `outputs/v2_verify/position.csv`；
+  **最終 session 沿用同一個位置**，開始前程式顯示記錄的位置並要求確認
+- 檔案：`data/webcam/chuyi/sessionv2practice/`、`data/webcam/chuyi/sessionv2final/`（不進 git，只留在伺服器與筆電）
+
+### 6. 兩個 session
+- **練習 session**：5 個練習詞 × 3 次，確認流程、工具、取景、同步、伺服器重抽都正常；不計分；量筆電速度（第 8 點）
+- **最終 session**：50 個正式詞 × 3 次（可以中途休息，程式從沒錄完的詞接著做）。**結果不能拿來改任何東西**（詞、模型、參考影片、規則、位置）
+- 最終 session 開始前必須完成：替換檢查（第 3 點）、取景與位置記錄（第 5 點）、筆電速度的決定（第 8 點）
+
+### 7. 指標（最終 session，只評估一次）
+- 每一次（150 次）：top-1、top-5 是否命中
+- 一個詞**通過** = 3 次中至少 2 次正確答案在前 5 名
+- **主要結果**：2000 詞裡選，50 詞的通過比例與 95% Wilson 信賴區間，推估 778 詞整體在 webcam 上的通過比例
+  （不做有限母體校正，區間偏保守；推估對象是「778 個在 WLASL 上已可驗證的詞」，不是 2000 詞）
+- 次要：top-1 通過比例（3 次中至少 2 次第一名）；150 次的 top-1／top-5（以詞為單位 bootstrap 信賴區間）；
+  只在 778 詞裡選的同樣數字（註明偏高）；**「val 參考」「train 參考」兩組分開**的通過比例
+- 關係（只描述，50 個詞不下「沒有關係」的結論）：通過與否 vs WLASL 動作幅度、webcam 動作幅度（夜間定義與「看得見的手腕」版）、每詞可用影片數；
+  Spearman／點二系列相關與 bootstrap 信賴區間
+- 缺漏：某詞正式少於 3 次，缺的次數算沒命中，並列出
+
+### 8. 筆電速度
+- 練習 session 量：MacBook Air M1、6 個模型平均的每詞分類時間（前處理 + 6 個模型，不含 MediaPipe），65 支參考影片的關鍵點各跑 20 次取中位數
+  （伺服器 CPU 4 執行緒參考值：6 個模型 33 ms、seed 0 的 2 個模型 13 ms）
+- 超過 200 ms：替代方案 = 只用 seed 0 的 GRU + Transformer；使用者在最終 session 前決定。選了替代方案，評估也用同一組模型，6 個模型列為次要
+- 最終 session 不顯示辨識結果，速度不影響主要結果
+
+### v2 驗證：抽樣與工具（2026-12-15，登記 `f159180` 之後）
+
+- 抽樣（`scripts/v2_verify_prep.py --sample`，seed 20261215；`docs/v2_verify_words.csv`）：
+  - 正式 50 詞（session 順序）：bedroom、a lot、room、manage、wallet、find、lesson、snowman、help、know、big、most、homework、next、promise、pants、
+    information、secret、italy、russia、skinny、insurance、culture、environment、volunteer、very、dusk、idea、meat、letter、grammar、reason、lazy、
+    receive、come、pig、which、motivate、graduation、hawaii、make、polar bear、owl、transfer、quiet、cry、opinion、ask、frog、necklace
+  - 備用（依序）：them、government、night、pizza、neutral、cool、carrot、hurt、work、tomato；練習：but、interrupt、farmer、aunt、near
+  - "a lot"、"polar bear" 的詞名有空格，檔名也有空格（程式用參數清單傳，沒有問題）
+- 參考影片（`--reference`，`data/reference_v2/`，65 支）：正式 50 詞中 **val 44、train 6**、備用 val 8／train 2、練習 val 4／train 1；
+  寬 < 480 的 13 支（該詞沒有更大的影片）。train 參考組只有 6 詞，分組報告時這組的信賴區間會很寬
+- 工具（不加新參數時 v1 行為不變；`tests/test_v2_verify.py` 檢查，原有測試全部通過）：
+  - `src/aslcv/v2.py`：v2 模型載入（sha256 檢查）、6 個模型機率平均、可選只在 778 詞裡選
+  - `scripts/webcam_record.py --model-set v2`：參考影片改用 `data/reference_v2`、同一詞連續錄、`--practice-first`（先練習不錄）、
+    `--edge-check`（取景檢查）、`--show-pred`（前 5 名，只在練習 session）
+  - `scripts/demo.py --model-set v2`：2000 詞、前 5 名、按 1～5 確認；`--v2-vocab verifiable` 只在 778 詞裡選；`--v2-models seed0` 備案
+  - `scripts/v2_verify_run.py`：`--practice`、`--review`、`--decide`、正式、`--redo`、`--dry-run`、`--bench`、`--self-check`
+  - `docs/v2_verifiable_words.csv`：778 個可驗證詞（demo 的 `--v2-vocab verifiable` 用）
+- 還沒做：伺服器端的評估程式（最終 session 之後才需要，依登記第 7 點寫）
+- 筆電同步（**都在筆電上執行**，`at` = 伺服器；不用 `--delete`）：程式碼放在伺服器 `outputs/v2_verify/laptop_code/`（commit `4311a25` 的檔案），
+  sha256 清單 `outputs/v2_verify/laptop_manifest.sha256`（144 個檔：7 個程式／詞表、6 個模型、65 支參考影片 × mp4/npz 與 reference.csv）
+  ```
+  mkdir -p /Users/angelochen/cv_project/models/v2/vocab_scale /Users/angelochen/cv_project/outputs/v2_verify
+  rsync -av at:/home/chuyi/cv_project/outputs/v2_verify/laptop_code/ /Users/angelochen/cv_project/
+  rsync -av --include='2000_nopt_*' --exclude='*' at:/home/chuyi/cv_project/models/v2/vocab_scale/ /Users/angelochen/cv_project/models/v2/vocab_scale/
+  rsync -av at:/home/chuyi/cv_project/data/reference_v2 /Users/angelochen/cv_project/data/
+  rsync -av at:/home/chuyi/cv_project/outputs/v2_verify/laptop_manifest.sha256 /Users/angelochen/cv_project/outputs/v2_verify/
+  cd /Users/angelochen/cv_project && shasum -a 256 -c outputs/v2_verify/laptop_manifest.sha256 | grep -v ': OK$'   # 沒有輸出 = 全部相符
+  python tests/test_v2_verify.py && python scripts/v2_verify_run.py --dry-run && python scripts/v2_verify_run.py --self-check
+  ```
+  錄完送回伺服器：`rsync -av /Users/angelochen/cv_project/data/webcam/chuyi/sessionv2practice /Users/angelochen/cv_project/data/webcam/chuyi/sessionv2final at:/home/chuyi/cv_project/data/webcam/chuyi/`、
+  `rsync -av /Users/angelochen/cv_project/outputs/v2_verify/ at:/home/chuyi/cv_project/outputs/v2_verify/`
+- 伺服器端程式（2026-12-15，**最終 session 的評估還沒跑、也還沒有資料**）：`scripts/v2_verify_eval.py`
+  - `--check-practice`：練習 session 送回後檢查。15 段是否齊全、log.csv 的 camera、伺服器重抽的幀數與 log.csv／_ts.npy 是否一致、
+    重抽後偵測率 ≥ 20%、長度 ≥ 1 秒、解析度 1280×720、取景（手貼邊與主手出畫面的幀比例，與 session A 對照）、座位記錄、筆電速度；
+    練習詞的前 5 名只用來確認工具、不計分。「手貼邊幀超過 5% 就建議調整座位」是本次訂定的提示門檻（登記只寫「雙手在畫面內」），只是建議
+  - 不加參數：最終 session 的正式評估，照登記第 7 點；`final_eval/summary.txt` 已存在就拒絕重跑（只評估一次）；
+    沒有 final_words.csv、decisions.csv 或沒有片段時拒絕執行
+  - 單元測試 `tests/test_v2_eval.py`（通過規則、缺片段算沒命中、Wilson、只在 778 詞裡選的名次、沒有資料時拒絕且不寫檔）；
+    `--check-practice` 另用暫存資料夾與一支 WLASL 影片模擬過，流程跑得通
+
+### v2 驗證：練習 session 檢查結果（2026-12-15 11:0x，`v2_verify_eval.py --check-practice` → `outputs/v2_verify/practice_check_v2practice.txt`）
+
+- 檔案 15/15 段，camera 全部 1，被拒 0 段；伺服器 mediapipe 1.0.1 重抽：幀數與 log.csv、_ts.npy **15/15 完全一致**，
+  1280×720、30 fps、每段 2.4～5.4 秒，裁切後手部偵測率 0.90～0.95 → 錄製與重抽流程正常
+- 筆電速度：MacBook Air M1（arm64）6 個模型每詞 15.2 ms（p90 16.8 ms），遠低於 200 ms
+- **取景沒過**：手常從**畫面下緣**跑出去。主手 Pose 手腕在畫面外的幀：練習平均 17%（farmer_1 74%、near_2／near_3 約 40%、but／interrupt 9～20%），
+  session A 平均 6%；偵測到的手貼邊幀：練習平均 9.4%（farmer_1 37%、farmer_2 35%），session A 7.0%。aunt 三段都在畫面內
+- **座位描述是空白**（position.csv 的 position 欄空著）。原本的檢查只看有沒有那一列、沒看內容，是程式漏洞，已修正：
+  空白不算記錄，`--practice` 結束時空白會要求重填，另加 `--position` 可單獨重新記錄；最終 session 開始前同樣檢查
+- 依登記（練習時確認雙手在畫面內，不在就調整座位或鏡頭距離）：最終 session 前要調整座位，並再練一輪確認。
+  工具加 `--practice --practice-session v2practice2`（另存資料夾，不覆蓋第一輪）與 `--check-practice --session v2practice2`；練習不計分
+
+### v2 驗證：第二輪練習（v2practice2，調整座位後）檢查結果（2026-12-15，`outputs/v2_verify/practice_check_v2practice2.txt`）
+
+- 檔案 15/15、camera 1、被拒 0；重抽幀數與 log.csv、_ts.npy 15/15 一致；1280×720、30 fps；偵測率 0.89～0.96；筆電 6 個模型 14.5 ms
+- 取景（第一輪 → 第二輪，session A 對照）：主手 Pose 手腕在畫面外的幀 17.5% → **8.3%**（A 6.4%）；偵測到的手貼邊 9.4% → **5.9%**（A 7.0%）。
+  貼邊全部在畫面下緣；還超過 5% 的段：farmer_2 30%、farmer_3 17%、farmer_1 12%、but_1 9%、but_3 8%、interrupt_2 7%（FARMER 比到最低處時碰到下緣）
+- 判斷：取景已和 session A 同一個水準，第一輪的問題（手從下緣大量跑出去）已改善；FARMER 最低處仍會碰到下緣，手腕在畫面內 93～95% 的幀
+- 座位描述只寫「有」：不是空白、所以程式沒擋，但沒辦法照著坐回同一個位置；最終 session 前需要用 `--position` 寫成實際的描述
+- 備註：NEAR 使用者記錄「右手擋住左手、MediaPipe 沒偵測到」（練習詞，不計分；NEAR 三段的辨識名次 397～626）
+
+### v2-B 人工標註：標註標準與分析規則（2026-12-15，**標註開始前記錄**；登記時間以本節 commit 時間為準。伺服器上還沒有任何標註結果）
+
+**標註標準**（200 張都用同一套，不依類別、模型範圍或位置挑圖；也寫進 `scripts/annotate_hands.py`，啟動時印出）：
+- 只標比手語者的手
+- 看得出是手、大概在哪就標（含動作拖影、部分遮擋）
+- 手掌一半以上在畫面內就標；看不到的點標在推測的位置，或最近的畫面邊緣
+- 只露出指尖、或完全看不到的手不標
+- 手腕 = 手掌與前臂交界的中點；中指根部 = 中指的掌指關節
+- 整張無法判斷才按 x；單張超過 30 秒無法決定就按 x
+- 報告時列出 x 的張數與四類（掉幀、快速、模糊、正常）的分布，並列出 x 在 in_model_range 內外各幾張
+
+**分析規則：幀是否進入模型（in_model_range）**（`scripts/yolo_model_range.py`；依實際前處理 `src/aslcv/preprocess.py`，以模型訓練用的 `data/keypoints/` v1 關鍵點計算）：
+- 前處理實際的切法：(1) 裁切到「MediaPipe 至少偵測到一隻手的第一幀到最後一幀，前後各多留 2 幀」（`trim_margin = 2`，超出影片就截到頭尾；整支沒偵測到手時不裁切）；
+  (2) 範圍內漏抓的幀線性內插補值；(3) 線性重取樣成 32 幀（取樣位置 `linspace(0, T−1, 32)`，每個位置用前後兩幀內插），所以範圍內不一定每一幀都被用到
+- `in_model_range` = 幀落在 (1) 的裁切範圍內（主要）；`used_in_resample` = 這一幀在 (3) 有非零權重（參考）。
+  兩欄加在 `outputs/yolo_eval/annotate/key.csv` 與 `frames.csv`（伺服器端對照表）；盲標用的 `frames_blind.csv` 不動
+- 核對：78 支影片的裁切範圍，與 `preprocess()` 實際裁切的結果完全一致（「preprocess 裁切」vs「先切成 [trim_start, trim_end) 再關掉裁切」的特徵 78/78 相同）
+- 結果（標註前，只依 MediaPipe）：in_model_range 177/200（掉幀 50/50、快速 50/50、正常 50/50、**模糊 27/50**；範圍外的 23 張全是模糊類，12 張在開頭、11 張在結尾，
+  多是手放下的休息幀）；used_in_resample 175/200
+- 報告時偵測率分兩種算：**全部標註圖**、**只算 in_model_range 的幀**（`scripts/yolo_gt_eval.py` 已改，仍未執行）；標註時不依這點挑圖
+
+## 速度稽核（speed audit）：事先登記（2026-12-15；登記時間以本節的 commit 時間為準，在計算任何速度、交叉驗證、手形距離之前）
+
+**要檢驗的懷疑**：(1) 認不出來的詞常是「動作快」的詞（使用者說的「大」是幀與幀之間手移動的距離 = 速度；夜間的「動作幅度」= 整段總路程 ÷ 肩寬，
+混了範圍與時長，沒有測到這個假設）；(2) 「pizza 是因為手形像 NO、CANDY」只是混淆結果、沒量過手形；(3) WLASL 每個有 ≥2 支影片的詞，這套方法能不能認。
+**不動**：v1、v2 已登記的 6 個模型與詞表、v2 驗證資料（v2final 還沒錄，不等、不用）、session B。輸出 `/home/chuyi/cv_project/outputs/speed_audit/`、模型 `/home/chuyi/cv_project/models/speed_audit/`。
+**執行方式**（使用者 2026-12-15 選 A）：便宜的部分（第 1、3b、3c、3d、4 節）先用 CPU 做；交叉驗證（第 2、3a、5 節）等 GPU 0 上沒有使用者的程序、連續空 5 分鐘才開始。
+
+### 1. 速度的定義
+- 每幀速度：同一隻手的 Hands 手腕點（landmark 0），在**緊鄰的兩個原始幀 t、t+1 都有偵測到**時的位移 ÷ 肩寬 × fps（單位：肩寬／秒）。
+  座標乘回長寬比（x × 寬／高）；肩寬 = 整段 Pose 左右肩距離的中位數；只用原始幀，不用內插、補值或重取樣後的幀，中間有漏抓的幀就不跨過去
+- 手的身分：MediaPipe 的 Left/Right 標籤會跳，t 與 t+1 的手用「手腕距離總和最小」的方式配對後才算位移（避免標籤互換造成假的大位移）；手歸到 t+1 的 slot
+- 主要動作手 = 位移總和較大的那隻手；兩隻手的有效位移都少於 3 個時，該影片速度記為缺值
+- 每支影片：主要動作手速度的中位數、90 百分位（主要指標）、最大值；**快幀比例** = 速度超過「WLASL 全部影片主要動作手速度合併後的 90 百分位」的幀所占比例
+- 每個詞：該詞所有影片的影片 90 百分位速度取中位數
+- 與夜間「總路程」（`outputs/vocab_scale/amplitude_video.csv` 的 amplitude）並列，算影片層級的 Spearman，說明兩者是否在量同一件事
+
+### 2. 每個詞能不能認（所有有 ≥2 支影片的詞）
+- 範圍：WLASL2000 中有 ≥2 支可用影片的詞（1,985 詞、11,873 支）；只有 1 支的詞不納入
+- 切分：分層 5 折、依影片分折：每個詞的影片以 seed 0 打亂後輪流分到 5 折（起始折也隨機），同一個詞的影片盡量分散；影片不足 5 支的詞照實記錄被測幾次。
+  **不分比劃者**：同一位比劃者可能同時在訓練與測試折 → 準確率會比比劃者獨立高，報告時註明
+- 模型：與 v2-A 相同（a2d、10 個增強版本、GRU 256 + Transformer 128 各自 softmax 再平均、seed 0、不預訓練、150 epoch、lr 1e-3、batch 32）；
+  每折沒有 val，所以用**固定 150 epoch**、不做 early stopping（與 v1 的交叉驗證相同）。輸出層 2,000 類（WLASL 詞序）
+- `outputs/speed_audit/per_word.csv`：影片數、signer 數、被測次數、top-1、top-5、速度（中位數、90 百分位）、總路程、MediaPipe 偵測率（至少一隻手的幀比例）、最常被認成的 3 個詞與次數
+- 摘要：依 top-5 分級（≥ 80%、50–80%、< 50%）的詞數；依影片數分組（2、3–4、5–9、≥ 10）的準確率；778 個可驗證詞 vs 其他詞；
+  被測只有 1～2 次的詞準確率只能當參考
+
+### 3. 速度假設的檢驗
+- **(a) 判定規則**：詞層級，所有有交叉驗證結果且速度不缺值的詞。
+  - 描述：詞速度（第 1 節的詞 90 百分位）vs 交叉驗證 top-1（機率平均）的 Spearman 與 bootstrap 95% CI
+  - **主要**：加權線性迴歸 `top-1 ~ 速度（標準化）+ log(影片數) + signer 數`，權重 = 被測次數；速度係數的 95% CI 用 bootstrap（重抽詞，2,000 次，seed 0）
+  - 事先寫死：CI 完全在負值 →「支持：越快越難認」；包含 0 →「這份資料無法判斷」；完全在正值 →「不支持」
+  - 次要（探索性）：影片層級 logistic 迴歸（命中 ~ 該影片 90 百分位速度 + 同樣兩個控制變數）
+- **(b) 機制一「實際拍到的幀變少」**（描述）：WLASL 官方 test（夜間 2000 詞 seed 0 的 GRU + Transformer 沒訓練過）的關鍵點序列，在進入前處理之前每 k 幀取 1 幀
+  （k = 1、1.5、2、3；取第 round(i × k) 幀），看 top-1、top-5 與 k = 1 相比掉多少（bootstrap CI）；也看掉的幅度和詞速度的關係
+- **(c) 機制二「動作糊、點抓不準」**（描述）：
+  - 引用 YOLO 評估的模糊實驗（`outputs/yolo_eval/n640/summary.txt` 指標 2：模糊越強 MediaPipe 偵測率越低）
+  - 快／慢幀改用 **Pose 手腕**的速度定義（同第 1 節的公式，但用 Pose 15/16、visibility ≥ 0.5；Pose 偵測率 99.7%，不會因為 Hands 漏抓而沒有速度），
+    快幀 = 超過全資料 Pose 速度 90 百分位。比較快幀與其他幀（裁切範圍內）：Hands 偵測率、Hands 手腕與 Pose 手腕的距離 ÷ 肩寬（兩個獨立估計的不一致 = 點抓不準）
+  - 影片層級：快幀比例高（> 中位數）與低的影片，比較「單手消失再出現」的次數（每秒；偵測到 → 漏抓 1～5 幀 → 再偵測到）與手腕加速度大小的中位數
+- **(d) webcam**（描述）：session A（不用 session B）用同一個速度定義重算，每詞 webcam 速度 ÷ 同詞 WLASL 速度；pizza 單獨一行並列出在 30 詞中的名次；
+  重新檢查 webcam_audit「使用者比的速度約是 WLASL 的 0.5 倍」這個說法（那是總路程 ÷ 裁切秒數，不是逐幀速度）；與 session A 每詞正確率的 Spearman（探索性）
+
+### 4. 手形是否相似（檢查 pizza 的說法；只描述，不下因果結論）
+- 每支影片取主要動作手（第 1 節），每幀三組特徵、彼此分開：
+  - **手形**：15 個手指關節角度（各指 3 個關節，含 MCP/PIP；用 MediaPipe 3D 座標，同 preprocess 的 `_hand_angles`）+ 5 個指尖相對手腕的位置
+    （除以手掌長、旋轉成手腕→中指根部朝上；左手 slot 的 x 鏡像）
+  - **位置**：手腕相對肩膀中心 ÷ 肩寬（左手 slot 的 x 鏡像）
+  - **動作軌跡**：手腕位置減去該影片手腕平均位置後的軌跡（÷ 肩寬、x 鏡像），依時間重取樣成 16 點
+- 影片距離：手形 = 兩支影片各自「偵測到的幀的手形特徵中位數」的歐氏距離（角度與位置分別標準化後合併）；位置 = 平均位置的距離；軌跡 = 16 點軌跡的平均點距離
+- 詞距離 = 兩詞所有跨詞影片對的平均距離；和 2,000 個隨機詞對（≥2 支影片的詞，seed 0）的分布比較，報告百分位
+- 比較對象：pizza vs session A 最常被認成的詞（NO、CANDY、DEAF）與交叉驗證裡 pizza 最常被認成的 3 個詞（交叉驗證跑完後補）；session A 的 pizza 片段也和 WLASL 的這些詞比
+- 判讀（本次訂定）：手形距離在隨機詞對的百分位 > 25 →「混淆不是因為手形相似」；≤ 10 →「手形相似（只描述）」；其間 →「手形中等相似」
+
+### 5. 改進版（只準備，不換掉已登記的 v2）
+- 只有 3(a) 判定為「支持」時才訓練（或使用者另外要求）：訓練時加**時間速度增強**（進入前處理前隨機每 k 幀取 1 幀，k ~ U[1, 2.5]）與
+  **空間縮放增強**（手與手臂的點相對肩膀中心縮放 s ~ U[0.8, 1.25]，肩膀不動；因為前處理會除以肩寬，整體縮放沒有效果），其他設定與第 2 節相同
+- 只在第 2 節**同一個交叉驗證切分**上比較（不看官方 test）：top-1、top-5、5 折配對（v1 措辭：5/5 =「穩定較好」、4/5 =「多數折較好」、其他 =「沒有一致的差異」），
+  並看速度最快 1/5 的詞
+- v2 已登記的模型不改；要不要在 v2final 錄製前換成改進版由使用者決定，換的話是登記的事前修改，要記錄時間與原因
+
+### 速度稽核：便宜部分的結果（2026-12-15 13:09～13:14，`scripts/speed_audit.py` → `outputs/speed_audit/*_summary.txt`；交叉驗證還沒跑）
+
+- **第 1 節 速度**（`speed_summary.txt`、`video_speed.csv`）：11,880 支影片，缺值 3 支；快幀門檻（全資料 90 百分位）2.69 肩寬／秒；影片 90 百分位速度中位數 2.51。
+  影片層級 Spearman：90 百分位速度 vs 夜間總路程 ρ = 0.58；總路程 vs 裁切後秒數 ρ = 0.33，但速度 vs 秒數 ρ = −0.09
+  → **夜間的「總路程」和速度有關但不是同一件事，總路程還混進了影片長短**；使用者的質疑成立，夜間結果不能用來否定速度假設
+- **3(b) 幀變少**（描述，`subsample_summary.txt`）：官方 test 1,404 支每 k 幀取 1 幀，top-1 與 k = 1 的差：k = 1.5 −0.3 點（95% CI −1.5～+0.9）、
+  k = 2 +0.3（−1.1～+1.6）、k = 3 −0.8（−2.3～+0.9）；top-5 在 k = 3 −1.7（−3.3～−0.1）。和影片速度無關（ρ = −0.02）。
+  → 同一個動作比快 2 倍、拍到的幀少一半，辨識幾乎不受影響（前處理本來就會重取樣成 32 幀）；**「幀變少」不太可能是主因**
+- **3(c) 動作糊、點抓不準**（描述，`mechanism_summary.txt`）：Pose 判定的快幀（> 4.50 肩寬／秒，54,365 幀）上，MediaPipe Hands 偵測率 **62.9%**，其他幀 **95.9%**；
+  同一支影片內配對差 −34.8 點（95% CI −35.4～−34.2，9,409 支）。Hands 與 Pose 手腕的不一致：快幀中位數 0.070 vs 0.051 肩寬。
+  快幀比例高的影片，單手消失再出現每秒 1.95 次 vs 1.14 次。YOLO 評估的合成模糊實驗：模糊越強，MediaPipe 偵測率 91.9% → 41.3%。
+  → **快的時候 MediaPipe 確實常常抓不到手，抓到的點也比較不準**；這會不會讓辨識變差，要等交叉驗證的 3(a) 判定
+- **3(d) webcam**（描述，`webcam_summary.txt`）：session A 每詞 webcam ÷ WLASL（90 百分位逐幀速度）30 詞中位數 **0.77**（95% CI 0.69～0.86），只有 5/30 詞 > 1。
+  webcam_audit 的「約 0.5 倍」是總路程 ÷ 秒數，會被畫面外的路徑拉低；用逐幀速度重算後是約 0.77 倍：整體來說使用者比得比 WLASL 慢一些。
+  **PIZZA 是例外**：webcam 90 百分位 2.62（30 詞中第 3 快）、與 WLASL 的比 1.02（第 5 大），速度中位數的比 2.03；WLASL 的 pizza 在 30 詞中只是第 12 快。
+  （探索性）每詞 webcam 速度 vs session A top-1：ρ = −0.09（−0.51～+0.33），30 個詞看不出關係
+- **第 4 節 手形**（`shape_summary.txt`、`shape_pizza.csv`；百分位 = 2,000 個隨機詞對中比它更近的比例，越小越像）：
+
+| 詞對 | 手形 | 位置 | 軌跡 | 依登記的判讀 |
+|---|---|---|---|---|
+| WLASL pizza–NO | 13 | 28 | 22 | 手形中等相似 |
+| WLASL pizza–CANDY | 27 | 35 | 11 | 混淆不是因為手形相似 |
+| WLASL pizza–DEAF | 16 | 22 | 46 | 手形中等相似 |
+| WLASL pizza–YES | 38 | 28 | 28 | 混淆不是因為手形相似 |
+| session A pizza–WLASL NO | 3 | 2 | 54 | 手形相似（只描述） |
+| session A pizza–WLASL DEAF | 2 | 0.1 | 72 | 手形相似（只描述） |
+| session A pizza–WLASL CANDY | 12 | 5 | 57 | 手形中等相似 |
+| session A pizza–WLASL pizza | 12 | 15 | 61 | （參考） |
+
+  → 在 WLASL 上，pizza 的手形**沒有**特別像 CANDY、YES，和 NO、DEAF 只是中等相似；但使用者在 webcam 上比的 pizza，**手形與位置都非常接近 WLASL 的 NO、DEAF**
+  （比接近 WLASL 的 pizza 還近），**差在動作軌跡**（軌跡百分位 54～72，不像）。手形特徵是每支影片「主要動作手各幀的中位數」，看的是靜態手形；只描述，不是因果
+- 交叉驗證（第 2、3(a) 節，以及只在 3(a)「支持」時才做的第 5 節）：佇列 `scripts/speed_queue.py`（pid 72264，從 `/home/chuyi/overnight_1215_worktrees/speed` 的 detached worktree 執行，
+  commit `07a74e4`）等 GPU 0 上沒有使用者程序、連續空 5 分鐘才開工；跑到一半使用者程序出現就停掉那一折、之後重跑。
+  CPU 上試跑 1 個 epoch：GRU 59 秒、Transformer 41 秒（一折 150 epoch 約 4 小時，所以等 GPU）；彙整程式用假資料測過
+
+### 速度稽核：交叉驗證與判定結果（2026-12-15 13:29～16:52，`scripts/speed_cv.py` → `outputs/speed_audit/cv_summary.txt`、`per_word.csv`）
+
+- 執行：Transformer 5 折在 CPU（每折 1 個執行緒，約 2 小時）、GRU 5 折在 GPU 0（每折約 7 分鐘）；GRU 第 4 折兩次因使用者的程序上 GPU 而讓出、第 3 次完成。
+  使用者指示「繼續等 GPU」後取消了 GRU 改用 CPU 的備案；使用者的 GPU 實驗改成等伺服器沒有 aslcv 程式才開始，所以第 5 節的執行改成延後（不影響登記內容）
+- **第 2 節**（1,985 詞、11,873 支；依影片分折、不分比劃者，會比比劃者獨立偏高）：機率平均 top-1 **38.5%**、top-5 **74.4%**（GRU 30.4%、Transformer 39.0%）
+  - 依 top-5 分級：**≥ 80% 1,040 詞、50–80% 665 詞、< 50% 280 詞**；被測只有 1～2 次的 15 詞只能參考（≥ 80% 3、50–80% 3、< 50% 9）
+  - 依每詞影片數：2 支 top-1 0%／top-5 30%（30 支）；3–4 支 22.3%／62.7%；5–9 支 40.0%／76.2%；≥ 10 支 49.7%／77.1%（影片越多越好認）
+  - 778 個可驗證詞：top-1 45.3%、top-5 80.9%（≥ 80% 508、50–80% 234、< 50% 36）；其他詞 32.8%／69.0% → 可驗證詞確實比較好認
+    （可驗證詞本來就是用 WLASL test 上前 5 名命中挑的，部分是預期內）
+- **第 3(a) 節判定：「不支持」**。詞速度 vs top-1：Spearman ρ = **+0.088**（95% CI +0.044～+0.132，1,985 詞）；
+  控制影片數與 signer 數後，速度每快 1 個標準差 top-1 **+1.7 點**（95% CI **+0.3～+3.5**，完全在正值）。依速度五等分（慢→快）top-1：30.2、36.7、36.5、37.8、38.0%。
+  （探索性）影片層級 logistic：勝算比 1.02／標準差（−0.017～+0.060）。→ 在 WLASL 上，動作快的詞**沒有**比較難認，反而略好認
+- 第 3(b)(c) 的意義：快的時候 MediaPipe 確實常漏抓手（偵測率 63% vs 96%），但前處理會補值與重取樣，幀少一半也幾乎不影響（3b）；整體來看漏抓沒有讓快的詞變難認
+- **第 5 節：不做**。依登記只有 3(a)「支持」時才訓練改進版；判定為「不支持」（佇列狀態記為 deferred，實際上依登記不需要再跑）
+- **PIZZA**（交叉驗證，12 支、8 位 signer）：top-1 **16.7%**、top-5 **41.7%**（< 50% 那一級），最常被認成 NO 2 次、MISTAKE 1、PENNSYLVANIA 1；
+  詞速度在 1,985 詞中第 56 百分位（普通）。→ **pizza 在 WLASL 本身就難認，而且不是因為快**
+- 第 4 節重算（加上交叉驗證的混淆詞 MISTAKE、PENNSYLVANIA；`shape_summary.txt`）：WLASL pizza–MISTAKE 手形 38、軌跡 18 百分位 →「混淆不是因為手形相似」；
+  pizza–PENNSYLVANIA 手形 10.5 →「手形中等相似」（剛好在 10 的門檻上）。session A 的 pizza vs WLASL PENNSYLVANIA 手形 5.5、vs MISTAKE 51
+
+### v2 驗證：登記補充——次要分析「速度與取景」（2026-12-15，使用者要求；登記時間以本節 commit 時間為準，在 v2final 錄製之前，伺服器上沒有任何 v2final 錄影）
+
+**不改**：主要結果（2000 詞裡選、3 次中 ≥ 2 次前 5 名 = 通過、50 詞通過比例與 Wilson CI）、已登記的 6 個模型與 sha256、詞表、錄製流程。以下都是次要分析。
+- **每次錄影要記的量**（伺服器 mediapipe 1.0.1 重抽的關鍵點；都只看前處理裁切範圍內的幀，同 `webcam_audit.py`）：
+  - 速度：與 speed_audit 第 1 節**同一個定義**（主要動作手的 Hands 手腕，緊鄰兩幀都有偵測到才算，位移 ÷ 肩寬 × fps，Left/Right 依手腕距離配對），取 **90 百分位**
+    （`scripts/speed_audit.py` 的 `video_speed_row`）
+  - 手貼邊比例：偵測到的手有任一點距畫面邊緣 < 2% 的幀比例
+  - 出畫面比例：主要動作手的 Pose 手腕在畫面外或 visibility < 0.5 的幀比例
+  - MediaPipe 偵測率：至少偵測到一隻手的幀比例
+- **檢驗（判定規則照 speed_audit 3(a)）**：以「每次」為單位，logistic 迴歸 `前 5 名命中（主要選法：2000 詞裡選、decisions.csv 的模型組）~ 速度（150 次內標準化）+ log(該詞的 WLASL 可用影片數)`；
+  速度係數的 95% CI 用**依詞分群的 bootstrap**（重抽詞、每次帶上該詞全部錄影，2,000 次，seed 0；某次重抽全部命中或全部沒中時跳過那一次，並報告跳過幾次）。
+  - CI 完全在負值 →「支持：在 webcam 上比得快較難認」；包含 0 →「無法判斷」；完全在正值 →「不支持」
+  - 沒錄到的次數（主要結果算沒命中）與速度缺值的錄影不納入這個迴歸，報告實際納入幾次；150 次全部命中或全部沒中時無法估計，判定為「無法判斷」
+- **描述（不判定）**：每次的速度 ÷ 同一個詞在 WLASL 的速度（speed_audit `video_speed.csv` 該詞影片 90 百分位速度的中位數）；
+  比 WLASL 快（比值 > 1）的那幾次 vs 其他次的前 5 名命中率（Wilson CI）；手貼邊、出畫面、偵測率與命中的關係（分組命中率）
+- **限制**：只有 50 個詞、150 次，同一個詞的 3 次高度相關，信賴區間會很寬；「無法判斷」不代表沒有關係，報告時寫明
+
+### v2-B 人工標註：真值版結果（2026-12-16 21:0x，`scripts/yolo_gt_eval.py --tag n640` → `outputs/yolo_eval/n640/gt_summary.txt`、`gt_hands.csv`；只用 CPU）
+
+**標註檔案**（`outputs/yolo_eval/annotation/`，2026-12-16 送回伺服器）：
+- 使用者說明：**200 張全部由使用者人工標註**；筆電上的 Claude 只協助製作標註介面，沒有讀取或判斷任何圖片
+- `annotations.csv`（**本次評估用的人工真值**）：200/200 張齊全；有手 166 張（274 隻手）、沒有手（按 0）34 張、無法判斷（按 x）**0 張**
+- `annotations_claude_orig.csv`：較早的一份完整標註（200 張、有手 170、沒有手 30、280 隻手）。依使用者說明，是人工標註的第一版、複查前的備份；
+  檔名裡的「claude」指的是 Claude 製作的介面，**不是 Claude 產生的標註**
+- `claude_reviewed.csv`：複查介面的逐張記錄（image、time、changed）：200 張都複查過（12/16 14:52～20:36，相鄰兩張間隔中位數 4 秒），改了 91 張。
+  核對：`annotations_claude_orig.csv` 與 `annotations.csv` 內容不同的圖剛好是 changed = 1 的 91 張（87 張改點的位置、4 張從「有手」改成「沒有手」），沒有遺漏或多出
+- 按 0（沒有手）的分布：模糊 30、快速 4、掉幀 0、正常 0；模型範圍外（in_model_range = False）的 23 張**全部**是沒有手
+
+**結果**（偵測 = 預測的手腕在真值手腕 1 個真值手掌長內；95% Wilson CI）：
+
+| 類別（真值手數） | MediaPipe 偵測率 | YOLO26n 偵測率 |
+|---|---|---|
+| 全部（274） | **67.5%**（61.8–72.8%） | **19.3%**（15.1–24.4%） |
+| 掉幀（82） | 31.7%（22.6–42.4%） | 8.5%（4.2–16.6%） |
+| 快速（68） | 75.0%（63.6–83.8%） | 29.4%（19.9–41.1%） |
+| 模糊（26） | 50.0%（32.1–67.9%） | 7.7%（2.1–24.1%） |
+| 正常（98） | 96.9%（91.4–99.0%） | 24.5%（17.0–33.9%） |
+
+- **只算 in_model_range**：偵測率與上表完全相同，因為範圍外的 23 張人工標註都沒有手（274 隻真值手都在範圍內）；只有「多報」的張數不同（MediaPipe 多報 20 隻、YOLO 9 隻，兩種範圍相同）
+- 抓到的手的手腕誤差中位數：MediaPipe 0.23 手掌長、YOLO 0.26 手掌長
+- **掉幀類**：真值裡那一幀**確實有手 50/50 張**（指標 1「前後 2 幀有抓到 → 手應該在」的假設成立）；**真值版救回率 7/82 = 8.5%（4.2–16.6%）**，
+  與登記的指標 1（9.9%，7.0–13.8%）一致。（掉幀類每張可能有兩隻真值手，MediaPipe 的 31.7% 是該幀所有真值手，不是只算漏掉的那隻）
+- 結論（描述）：人工真值確認先前的判定——YOLO26n 在這些手語影片上抓手的能力遠低於 MediaPipe（全部 19% vs 68%），救不回 MediaPipe 的掉幀；
+  MediaPipe 在正常幀幾乎都抓得到（97%），掉幀、模糊、快速的幀較差
+- 依使用者指示，v2 驗證（登記、詞表、模型、評估程式）沒有任何修改
+
 ## 手機錄製試辦版：事先登記（2026-12-17，使用者要求；登記時間以本節的 commit 時間為準，在收任何真實資料之前）
 
 目的：試做「手機錄 → 審核 → 加入訓練」的資料擴充流程，先確認流程走得通、資料品質能不能用。**這是報告之外的試辦**，不影響任何已報告的結果。
@@ -1932,7 +2463,7 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
 - `scripts/crowd_review.py`：list／render／approve／reject；`scripts/crowd_train.py`：候選模型與保留者比較
 - 測試：`python tests/test_crowd.py`（上傳檢查、存檔審核流程、本機伺服器端到端）
 
-## MS-ASL 資料擴充（30 詞）：事先登記（2026-12-17 撰寫，使用者確認；登記時間以「正式登記」這次 commit 的時間為準，在下載 train／val 影片與任何訓練之前）
+## MS-ASL 資料擴充（30 詞）：事先登記（= v2-MSASL）（2026-12-17 撰寫，使用者確認；登記時間以「正式登記」這次 commit 的時間為準，在下載 train／val 影片與任何訓練之前）
 
 （草稿已於 PR #14 合併；以下「訓練與選模型」「結果的解讀」兩段為使用者確認後的正式版，取代草稿的候選設定。chuYi 有意見可在第一次訓練前修改，修改要補記時間與原因）
 
@@ -2047,3 +2578,639 @@ python scripts/demo.py --gestures --steps 2 --fist --cross --camera 1 --log outp
   v2 各 seed 為 89.3／87.5／87.5 → 進步來自**加入 MS-ASL 資料**，不是重新訓練或選設定
 - 解讀（照登記）：v2 在 MS-ASL test 上較高，**可能只是熟悉了 MS-ASL 的影片風格**；換到 webcam 等其他環境是否也較好，要等 v2 webcam 驗證。
   報告與簡報中 v1 的結果不改，v2 另立一頁並註明以上限制；demo 繼續用 v1
+
+## LLM 從前三名造句：事先登記（2026-12-17；登記時間以本節的 commit 時間為準，在建任何 lattice、跑任何模型之前）
+
+README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）一直沒做（見「LLM：凍結後的變更計畫」）。這條線把它做出來：
+比劃者連續比完一句（`--auto-segment`），每個位置有前三名與機率；LLM 挑出合理的詞組合，給最多 3 個候選句子；
+比劃者用 1/2/3 根手指選句子，交叉 = 都不對 → 退回逐詞確認。**demo 不加 `--lattice` 時行為完全不變**。
+
+### 不動的東西
+- 辨識系統（凍結）、`src/aslcv/sentence.py` 與 `docs/llm_eval_set.csv`（sha256 `ca7ce059…`，2026-12-17 核對仍相同；`sentence.py` 自 `82ec50d` 起沒改）
+- 新功能寫在 `src/aslcv/lattice.py`（只 import `sentence.check`、`is_copy`）；後端抽象 `src/aslcv/llm_backend.py`
+- 評估集不跑、不用來調任何東西（E5 是另一件事）；session B 不用
+
+### 輸入、輸出、檢查
+- 輸入：每個位置 `[{gloss, p}] × 3`，依比的順序；給模型的文字是 `1: WANT 0.62 | WHAT 0.20 | PINK 0.04`，一行一個位置
+- 輸出（structured output）：`{"candidates": [{"glosses": [...], "en": "...", "zh_tw": "..."}]}`，最多 3 個，最可能的放第一個
+- prompt `lattice-v1`（`lattice.SYSTEM_LATTICE`，跟程式一起 commit，在任何執行之前）：通用規則沿用改良 prompt（保留詞、可補功能詞、
+  沒疑問詞不可問句、沒主詞用 I／you、不可照抄、繁中用台灣繁體），加上「每個位置各挑一個」「優先高機率，只有明顯更合理才挑低的」。
+  兩個例句的詞（READ、BOOK、SISTER、COOK、WHERE…）**全部不在 30 詞詞表裡**，所以不可能和 dev 集、評估集、測試集重疊（單元測試檢查）
+- 每個候選各自檢查，不合就丟掉：
+  1. glosses 從每個位置各挑一個前三名、每個位置剛好用一次（二分圖匹配；順序可以依英文語序調整）
+  2. 英文通過 `sentence.check()`（§7.1 原規則，含 NO = no／not）
+  3. 句子完整：不是照抄詞序列（`is_copy`）、結尾是 . ? !；繁中不是空的
+  4. 同一組詞（不管順序）只留第一個
+- 一個都不合 → 把問題回給模型重試一次（同改良 prompt 的做法）；還是沒有 → demo 退回逐詞確認。候選的順序用模型給的，不另外依機率重排
+
+### 評估資料（不用新錄影）
+- **dev**：`docs/llm_dev_set.csv` 20 個序列。每個詞從 WLASL 交叉驗證的 out-of-fold 預測（`outputs/final/probs/demo30_gru_h256.npz`、
+  `demo30_transformer_h128.npz`，部署的大小；seed 0 的 5 折，GRU 與 Transformer 機率平均）**隨機抽一支同詞影片**，取它的前三名與機率；
+  每序列抽 5 次（seed 0）→ 100 個 lattice（`scripts/lattice_build.py --set dev`）。只在伺服器或本機跑，不送外部 API。prompt 只能依 dev 調
+- **測試**：新寫的 `docs/llm_lattice_test_set.csv` 20 個序列（2026-12-17 寫，在任何執行之前；題型：無主詞陳述 3、疑問詞問句 4、ASL 語序 3、
+  第三人稱 5、時間詞 2、一詞多義 1、否定／肯定 2）。程式檢查過：每個序列跟評估集、dev 集、改良 prompt 例句都沒有「相同或子序列」的關係；
+  所有期望英文都通過 `sentence.check()`。lattice 來源：**webcam session A** 的預測（`outputs/webcam/eval_chuyi_A.csv`，`model = 機率平均`、
+  `source = laptop`，與 demo 相同的筆電關鍵點）；每序列抽 5 次（seed 1）→ 100 個（`lattice_build.py --set test`）
+  - 為什麼用 session A：跟 demo 同一個場景（webcam、筆電 MediaPipe），30 個詞每個都有 5 段。session A 的辨識結果以前看過、用來做過手勢的決定，
+    但 LLM 從來沒有依它調過；辨識系統凍結，所以不影響這個測試。不用 MS-ASL：不是 webcam 場景、主要來自 1 人
+  - 測試集只跑一次：用選定的模型（與對照組）各跑一次，`lattice_eval.py --final`（輸出已存在就拒絕）；跑完照實記錄，不再改任何東西
+- **延遲**：`docs/lattice_latency_set.json`，dev 集 20 個序列配上**人工合成**的干擾詞與機率（`scripts/lattice_latency_set.py`，seed 0，
+  正確詞放第 1／2／3 名的機率 0.6／0.25／0.15）。完全不讀 data/、models/、outputs/，**是唯一可以送外部 API 的 lattice**；只量延遲，不算準確率
+
+### 指標（`scripts/lattice_eval.py`、`lattice_score.py`）
+- **詞@3（主要指標）**：前 3 個候選裡有「詞全對」的比例（同一組詞，不管順序）。比劃者看得到 3 句，這代表「不用退回逐詞確認」的機會
+- 詞@1：第 1 個候選詞全對；**意思@1／意思@3**：詞全對而且英文意思對（跟期望答案之一相同自動算對，其餘人工判，原則沿用 9/28；
+  dev 可由 Claude 判，**測試集由組員判**）
+- 覆蓋率：正確詞序列在 lattice 裡（每個位置的正確詞都在前三名）＝ LLM 能做到的上限；退回率：沒有合格候選
+- **對照組**：每個位置直接取第一名，送 `make_sentence_v2`（demo 現在的設定）→ 詞@1、意思@1
+- 延遲：暖機後（第一個 lattice 先跑一次不算）每個 lattice 的時間，含重試；中位數、p90、最大
+- 不確定性：比例附 Wilson 95% 區間。同一序列的 5 次抽樣共用詞序列，session A 每個詞只有 5 段，所以區間偏窄；另外列「20 個序列各自的結果」
+
+### 模型與設定
+- 在伺服器 RTX 4000 Ada（20 GB；GPU 0）比：**qwen3.5:4b、qwen3.5:9b、gpt-oss:20b**；qwen3.8:27b 也跑（Mac mini 32GB 的部署候選，9/28 在這張卡上跑過）
+- 設定：temperature 0、seed 0、thinking 關（gpt-oss 關不掉，用 reasoning low）、num_ctx 4096；Ollama 用完卸載（keep_alive 0）
+- 跑之前看 `nvidia-smi`，GPU 0 有人用就等
+
+### 決策規則（看任何結果之前定下）
+1. **prompt 定版**：只用 qwen3.5:4b 在 dev 調；`lattice-v1` 之後最多再改 3 版，每一版在跑之前 commit；
+   定版 = dev 詞@3 最高的那一版（同分比意思@3，再同分取較早的版本）。然後所有模型用定版 prompt 跑 dev
+2. **要不要推薦 lattice 模式**：選定的模型在 dev 上 **詞@3 ≥ 對照組詞@1 + 10 個百分點，且意思@3 ≥ 對照組意思@1 + 10 個百分點** → 推薦；
+   否則 `--lattice` 只保留為選項，報告照實寫。不論結果，demo 預設都不變（不加 `--lattice` = 逐詞確認）；上台用不用由組內決定並記在本節
+3. **選模型**（每個部署選項各選一次）：在那個選項跑得動、而且通過延遲上限的模型中，選 dev 詞@3 最高的；
+   跟最高的差距 ≤ 3 個百分點（100 個 lattice 中 3 個）時選比較快的
+4. **測試集**：選定的模型與對照組各跑一次，結果照實記錄，不再改 prompt、模型或規則
+
+### 部署選項與延遲上限
+- 上限：延遲集暖機後 **p90 ≤ 3.0 秒、最大 ≤ 5.0 秒**（沿用 566c21e「筆電每句 ≤ 3 秒」的標準；比劃者要等完才能選）
+- 各量一次（`lattice_eval.py --lattices docs/lattice_latency_set.json`），記錄網路狀況與時間：
+  - MacBook Air 16GB 本機：qwen3.5:4b、qwen3.5:9b（量之前關掉其他程式、清空記憶體）
+  - Mac mini 32GB：qwen3.8:27b（約 19 GB）
+  - 實驗室 RTX 4000 Ada（cguhpc2）：從筆電經 `ssh -L 11434:localhost:11434 at`（Ollama 仍只聽 127.0.0.1）；量的是筆電端看到的時間
+  - Groq（外部 API）：qwen/qwen3.8-27b（preview，可能下架）、openai/gpt-oss-20b、openai/gpt-oss-120b（production）。
+    **只送延遲集**；API key 只放環境變數（`GROQ_API_KEY`），不進 git。展示時要不要用外部 API（會送出現場比的詞序列）**要先由組內決定並記在本節**
+- 主方案的優先順序：筆電本機（不靠網路）通過準確率與延遲 → 用本機；否則實驗室經 ssh 通道；Groq 只在組內同意後才列入
+- 備案（程式已做）：主方案連不到或逾時 → `--lattice-fallback` 的筆電本機模型 → 還不行或沒有合格候選 → 逐詞確認
+
+#### 組內決定：展示時使用 Groq（2026-12-20，使用者回報組內決定；在 lattice 測試集與任何 demo 彩排之前記錄）
+- **決定**：demo 的 `--lattice` 主後端用 Groq。依規則 3，Groq 選項只有 `qwen/qwen3.8-27b` 通過延遲上限（0.95 / 2.14 / 2.48 秒）→ 用它；
+  規則 2 依本機 qwen3.8:27b 的 dev（詞@3 70、意思@3 70，門檻 63 / 63）成立 → **推薦 lattice 模式**
+- **送出去的東西**：只有現場比出的前三名詞與機率（例如 `1: WANT 0.62 | WHAT 0.20 | PINK 0.04`），沒有影像、關鍵點或任何 `data/`、`models/`、`outputs/` 的資料；
+  逐詞確認後的造句（`make_sentence_v2`）不經過 Groq，固定用筆電本機 Ollama
+- **資料規則不變**：`outputs/` 產生的 lattice（dev、測試集）**仍不可送 Groq**；測試集若要跑，用伺服器本機 qwen3.8:27b，並照實寫「與 Groq 上的模型不一定一樣」
+- **啟動**（MacBook Air，`GROQ_API_KEY` 只放環境變數）：
+  `python scripts/demo.py --gestures --auto-segment --cross --lattice --llm-backend openai --llm-url https://api.groq.com/openai/v1 --llm-model qwen/qwen3.8-27b --llm-extra '{"reasoning_effort": "none"}' --lattice-fallback qwen3.5:4b`
+- **備案**：Groq 連不到或逾時 → 筆電本機 qwen3.5:4b（依規則 2 不推薦 lattice，但可用）→ 沒有合格候選 → 逐詞確認
+- **已知風險（照實寫）**：
+  - 需要網路；現場網路不穩時會走備案
+  - Groq 免費額度每個模型每天 100 次請求、每分鐘 8000 tokens；彩排與提早送出（每排進一個詞就先送一次）都會用掉額度，**demo 當天少彩排**
+  - `qwen/qwen3.8-27b` 在 Groq 是 preview，可能下架；Groq 上沒有被強制照 schema 輸出（12/17 看過欄位寫錯，程式當成不合格、會重試或退回）
+  - Groq 的模型與本機 Ollama 的 qwen3.8:27b（Q4 量化）輸出不一定一樣：**dev 的 70 / 70 是本機的數字，不是 Groq 的**
+  - Groq 的延遲是 Windows 筆電 12/17 量的（台灣的網路）；demo 場地的網路沒量過
+
+### demo 接口（與 UI 線約定；PR #12）
+- `--lattice` 開啟（建議配 `--auto-segment`）；不加時 demo 的畫面、按鍵、手勢、`--log` 事件完全不變
+- 流程：每比完一個詞，前三名直接排進 lattice（不等確認）→ 合掌或 s 送出 → `st.candidates`（最多 3 個 `dict(en, zh, words, ranks)`）、
+  `st.sel` → 「選句子」狀態（`candidates` 不是空的、沒有等待確認的詞）→ 1/2/3 根手指（或 1/2/3 鍵、Enter = 第 1 句）選句；
+  交叉 ✖、搖手、r = 都不對 → 剩下的位置一個一個逐詞確認
+- 手勢判斷不改（`gesture.py` 不動）：選句子時讓 ControlState 進「等待確認」模式，1/2/3／讚／交叉的判斷與門檻都跟確認詞相同
+- `--log` 只在 `--lattice` 時多記 `lattice_add`、`lattice_send`、`choose`、`lattice_reject`
+
+### 已知限制
+- dev 同時用來調 prompt 和選模型，dev 的數字偏樂觀；測試集只跑一次就是為了這點
+- dev 的錯誤來自 WLASL（不同比劃者、不同場景），測試來自 session A（1 人、每詞 5 段），兩邊的錯誤型態不同
+- 只有正確詞序列在 lattice 裡時 LLM 才可能答對；正確詞掉出前三名的情況只能靠退回逐詞確認（再比一次）
+- 候選順序用模型給的；§7.1 檢查程式原本的限制（例如 not 可以在沒有 NO 時加否定）照舊
+
+### 程式（2026-12-17，登記 `80aa5b1` 之後；**還沒建任何 lattice、還沒跑任何模型**）
+- `src/aslcv/lattice.py`：prompt `lattice-v1`、檢查（二分圖匹配 + `sentence.check` + 完整句）、重試一次、評分函式、demo 狀態轉換（offer／choose／reject／next_pending）
+- `src/aslcv/llm_backend.py`：Ollama 與 OpenAI 相容 API（json_schema 不支援時退回 json_object）；API key 只讀環境變數；`is_external()`；Ollama 用完卸載
+- `scripts/lattice_build.py`（dev／test lattice）、`lattice_eval.py`（跑模型 + 指標 + Wilson 區間 + 各序列）、`lattice_score.py`（意思對判分表）、
+  `lattice_latency_set.py`（延遲集）
+  - `lattice_eval.py` 擋兩件事：外部網址只收 docs/ 裡的 lattice；測試集沒加 `--final` 或輸出已存在就拒絕
+- `scripts/demo.py`：`--lattice`、`--lattice-fallback`、`--llm-backend`／`--llm-url`／`--llm-extra`／`--llm-timeout`；選句子的畫面暫用 `draw_lattice()`
+  （PR #12 合併後改用它的句子卡片）。`send()` 多一個 `host` 參數，預設值與原本相同
+- 檢查（Windows 筆電，沒有真資料、模型與攝影機）：
+  - `tests/test_lattice.py` 12 組通過（不需要模型）；`test_sentence`、`test_gesture`、`test_cross`、`test_segment`、`test_speech` 通過；
+    `test_x7_run` 在 Windows 失敗，master 也一樣（Windows 路徑用 `\`，測試預期 `/`），與這條線無關
+  - 用**假資料**（隨機產生的機率檔與 session A 格式的 csv）與**假的 Ollama 伺服器**把 build → eval → score 跑通；兩道拒絕都會觸發
+  - demo 主迴圈：重播模式、假辨識、假 LLM，照劇本按鍵：選句、都不對 → 逐詞確認 → 造句、LLM 連不到 → 逐詞確認，三種的 `--log` 事件都對；
+    **不加 `--lattice`**：同一套按鍵在 master 與這個分支的 `--log` 事件（去掉時間）**逐列相同**
+  - 沒驗證：真的攝影機與手勢（選句子時的 1/2/3、交叉）、真的模型輸出
+- `sentence.py` 與評估集 sha256 未變；評估集沒有被任何模型跑過
+
+### 下一步（伺服器，依登記順序）
+1. `python scripts/lattice_build.py --set dev`（需要 `outputs/final/probs/demo30_transformer_h128.npz`；沒有的話先 `save_probs.py --vocab demo30 --net transformer --hidden 128`）
+2. 看 `nvidia-smi`；`CUDA_VISIBLE_DEVICES=0 nohup ~/local/bin/ollama serve`
+3. `python scripts/lattice_eval.py --lattices outputs/lattice/dev_lattices.jsonl --llm-model qwen3.5:4b --baseline` → `lattice_score.py` 判分
+4. prompt 依登記最多再改 3 版（每版先 commit）→ 定版後 qwen3.5:9b、gpt-oss:20b、qwen3.8:27b 跑 dev
+5. 各部署選項跑延遲集（筆電、Mac mini、ssh 通道；Groq 只送 `docs/lattice_latency_set.json`）
+6. 依規則選模型 → `lattice_build.py --set test` → `lattice_eval.py … --final`（只跑一次）→ 組員判意思 → 結果寫進本節
+
+## 補登記：Windows 筆電（RTX 5060 8GB）與 Groq 的延遲試跑（2026-12-17，使用者要求；登記時間以本節的 commit 時間為準，在跑任何模型之前）
+
+- 背景：使用者要求用同樣的模型、在自己的 Windows 筆電上測試，並試用 Groq 免費 API。這台筆電**沒有 data/、outputs/、模型**，
+  也連不到伺服器，所以登記的 dev（WLASL out-of-fold）與測試（session A）lattice 都建不出來；**登記的準確率指標與決策規則不能在這台跑**
+- 這台筆電：Intel i7-14700HX、16 GB 記憶體、RTX 5060 Laptop 8 GB；Ollama v0.40.23（GitHub 官方 zip，sha256 與 release 標示一致才用；
+  免安裝、不開機自動啟動，要用時才 `ollama serve`、只聽 127.0.0.1，用完關掉）。這不是登記的部署選項（demo 在 Mac 上），只當參考
+- 跑什麼（全部只用 `docs/lattice_latency_set.json`：dev 序列配上人工合成的干擾詞與機率，不來自 outputs/）：
+  1. **延遲**（登記的定義：暖機後含重試，中位數／p90／最大；上限 p90 ≤ 3 秒、最大 ≤ 5 秒）
+     - 筆電 Ollama：qwen3.5:4b、qwen3.5:9b、gpt-oss:20b（約 13 GB，大於 8 GB 顯存，會有一部分在 CPU；記錄 GPU 比例）。
+       qwen3.8:27b 不跑：約 19 GB，大於顯存 8 GB + 可用記憶體約 8 GB
+     - Groq（使用者自己註冊、自己建 API key，放在使用者環境變數 `GROQ_API_KEY`，不進 git、不貼進對話）：qwen/qwen3.8-27b、openai/gpt-oss-20b、
+       openai/gpt-oss-120b。免費方案有每分鐘請求數上限，每個 lattice 之間停 3 秒（不算進延遲）；遇到 429 照實記錄
+     - 設定同登記：temperature 0、seed 0、thinking 關（gpt-oss 用 low）、num_ctx 4096
+  2. **非登記的試跑**：同一份合成 lattice 上的詞@1／詞@3／退回率。**只描述，不套任何決策規則、不依它改 prompt**：
+     合成的干擾詞是隨機抽的，跟真的辨識錯誤（例如 WANT↔WHAT）不同，數字不代表 demo 的情況
+- 照實註明：延遲集的序列就是 dev 集的序列，所以這次看到的輸出都屬於 dev，不碰測試集與評估集
+
+### Groq 延遲試跑結果（2026-12-17 14:33～14:49，依補登記 `5ee75d8`；`outputs/lattice/runs_lattice_latency_set_groq_*.jsonl`、`logs/`）
+
+- 使用者自己註冊 Groq 免費方案、建 API key；key 存在使用者環境變數 `GROQ_API_KEY`，不在 repo 裡。
+  照實註明：使用者把 key 貼進了對話（由 Claude 存進環境變數），已建議測完後在 Groq 撤銷、換新的 key
+- 只送 `docs/lattice_latency_set.json`（人工合成，20 個）。免費方案限制（回應標頭）：每個模型每分鐘 8000 token、每天 100 次請求；
+  每個 lattice 約 1700 token，所以每個 lattice 之間停 18 秒（不算進延遲）
+- 中途發現並修正的問題（都在算任何結果之前修正，第一次的結果保留為 `*_run1_invalid`，不採用）：
+  1. Groq 前面的 Cloudflare 擋 Python 預設 User-Agent（403, error 1010）→ 改送通用 User-Agent（`fcf21fb`）
+  2. Groq 在「模型的 JSON 不合 schema」時回 400（json_validate_failed），程式誤以為不支援 json_schema，之後都改用 json_object
+     → gpt-oss-20b 第一次從第 5 個 lattice 起設定不同；qwen3.8-27b 第一次有 2 個 lattice 撞到 429（每分鐘額度）。
+     修正（`bb69deb`）：json_validate_failed 當成一次不合格的回答；429 等 20 秒重送；延遲不算連線錯誤。兩個模型重跑；gpt-oss-120b 第一次沒有錯誤、格式沒變，採用
+- 網路：這台筆電當天網路不穩（下載 Ollama 中斷一次、一次 SSL 交握失敗），延遲包含這個網路
+
+| Groq 模型（設定） | 延遲中位數 / p90 / 最大（秒） | 通過上限？（p90 ≤ 3、最大 ≤ 5） | 重試 | 退回 | 平均候選數 |
+|---|---|---|---|---|---|
+| qwen/qwen3.8-27b（reasoning none） | 0.95 / 2.14 / 2.48 | **是** | 8 / 20 | 4 / 20 | 1.45 |
+| openai/gpt-oss-20b（reasoning low） | 1.37 / 3.57 / 4.12 | 否（p90） | 4 / 20 | 2 / 20 | 1.70 |
+| openai/gpt-oss-120b（reasoning low） | 1.79 / 3.42 / 3.86 | 否（p90） | 3 / 20 | 0 / 20 | 2.00 |
+
+- **非登記的試跑**（合成 lattice，只描述、不套規則、不依此改 prompt）：詞@3 qwen3.8-27b 6/20、gpt-oss-20b 7/20、gpt-oss-120b 13/20；
+  對照組（每個位置取第一名）2/20。合成 lattice 的正確詞有 40% 不在第一名，而且干擾詞是隨機的，跟真的辨識錯誤不同
+- 看到的問題（只記錄）：
+  - qwen3.8-27b 在 Groq 上**沒有被強制照 schema 輸出**：欄位名稱寫錯（`zh_zh_tw`、`sz_tw`、`g fishing`）或多一個 `note`、少了 `zh_tw`，
+    20 個 lattice 中這種候選出現 11 次；最常見的不合格原因是加了不允許的內容詞（33 次）。Groq 的 json_schema 有 strict 模式可以強制格式，
+    這次沒開；要不要開，等伺服器那一輪之前決定並寫在這裡
+  - Groq 上 temperature 0 也不保證每次一樣：同一個 lattice 的試探請求與正式跑的輸出不同
+  - 免費方案每天每個模型 100 次請求：一句話 1～2 次，demo 與彩排夠用，但不夠跑大量評估
+
+### Windows 筆電本機試跑結果（2026-12-17 15:09～15:26，依補登記 `5ee75d8`；`outputs/lattice/runs_lattice_latency_set_win5060*`、`logs/gpu_clean_4b.csv`）
+
+- **範圍改變（使用者決定，15:17）**：本機只跑 qwen3.5:4b，其他模型用 API。qwen3.5:9b 不在 Groq 的模型清單裡，所以**這次沒測**；
+  gpt-oss:20b 已在 Groq 測過，不在本機跑。已停止 9b 的下載並刪掉下載到一半的檔案（5.3 GB）；本機只留 qwen3.5:4b（3.3 GB）
+- qwen3.5:4b 全部在 GPU（`/api/ps` GPU 比例 1.0；載入 33/33 層）。插電、電源計畫「平衡」；跑的時候顯卡時脈中位數 2490 MHz、功耗 79 W
+
+| 輪次 | 網址 | 延遲中位數 / p90 / 最大（秒） | 通過上限？ | 說明 |
+|---|---|---|---|---|
+| 第一輪 15:09 | localhost | 10.37 / 21.43 / 35.90（暖機逾時 1 次） | — | **異常，不採用**：每次呼叫只產生約 110 token 卻要 7～9 秒（約 13 token/秒）；之後單獨測速 92 token/秒。確切原因查不出來，推測是先前被停掉的下載還在 Ollama 裡跑 |
+| clean a、b 15:20 | localhost | 3.50 / 6.93 / 7.14；3.47 / 6.89 / 7.03 | 否 | Ollama 端每次只花 1.2～1.5 秒，客戶端多了約 2 秒 |
+| ipv4 a、b 15:24 | 127.0.0.1 | **1.43 / 2.78 / 2.98；1.43 / 2.80 / 3.04** | **是** | 採用 |
+
+- **找到的問題（程式已修）**：Windows 上連 `localhost` 會先試 IPv6 `::1`，Ollama 只聽 `127.0.0.1`，Windows 對被拒絕的連線會重試，每次多約 2 秒。
+  `llm_backend.py` 的 Ollama 預設網址改成 `http://127.0.0.1:11434`（demo `--lattice` 的退回造句也改）。Mac 上被拒絕會立刻改走 IPv4，demo 不受影響
+  （`sentence.py` 鎖定，它的預設 `localhost` 沒改）
+- 重試：會讓延遲加倍（一次約 1.3 秒，重試的 lattice 約 2.8 秒），20 個中有 5～6 個重試，p90 就是重試的那些
+- **非登記的試跑**（合成 lattice，只描述）：詞@3 7/20、詞@1 4/20、退回 1～2/20（四輪的候選內容相同，temperature 0 在本機可重現），對照組 2/20
+- 用完：模型卸載（keep_alive 0）、`ollama serve` 關掉；Ollama 是免安裝版（`C:\Users\ting5\ollama`），沒有開機自動啟動
+
+### 兩邊合起來（延遲集，暖機後，含重試）
+
+| 部署 | 模型 | 中位數 / p90 / 最大（秒） | 通過延遲上限？ |
+|---|---|---|---|
+| Windows 筆電 RTX 5060（本機，127.0.0.1） | qwen3.5:4b | 1.43 / 2.78 / 2.98 | 是 |
+| Groq | qwen/qwen3.8-27b | 0.95 / 2.14 / 2.48 | 是 |
+| Groq | openai/gpt-oss-20b | 1.37 / 3.57 / 4.12 | 否（p90） |
+| Groq | openai/gpt-oss-120b | 1.79 / 3.42 / 3.86 | 否（p90） |
+
+- 這些只是延遲，**不是登記的選模型依據**：登記的 dev 準確率（WLASL out-of-fold）要在伺服器建 lattice 才能算；MacBook Air 與 Mac mini 也還沒量
+- 還沒測：qwen3.5:9b（不在 Groq，本機依使用者決定不跑）
+
+## 補登記：lattice 提早送出與等待時畫面不凍結（2026-12-18，使用者決定；在改程式、量任何新數字之前）
+
+- 背景：現在 `--lattice` 要等合掌或 `s` 才呼叫 LLM，而且是在畫面主迴圈裡直接呼叫，等待的 1～3 秒鏡頭畫面整個停住。
+  延遲試跑（上面兩節）顯示：gpt-oss-120b 一次呼叫約 1.7 秒，一次就有合格候選的 17 題全部 ≤ 2.44 秒，p90 超過 3 秒是因為 3 題要重問
+- **只改 `--lattice` 模式**；不加 `--lattice` 時，畫面、按鍵、手勢、`--log` 事件都跟原本一樣（一般模式的造句仍在主迴圈呼叫，不改）
+- 做法：
+  1. **背景呼叫**：LLM 在背景執行緒呼叫，主迴圈照常讀鏡頭、畫畫面；等待時畫面顯示「造句中」與已等的秒數。同時最多一個請求在跑；
+     結果以「送進去的 lattice 內容」為鍵，lattice 變了，舊結果就不用（請求沒辦法中途取消，只是丟掉結果）
+  2. **提早送出**（預設開，`--no-prefetch` 關）：每排進一個詞（`lattice_add`），就在背景把目前的 lattice 送出。
+     比劃者合掌或按 `s` 時，同一個 lattice 的結果已經回來 → 立刻顯示候選；還在算 → 等它；lattice 已經變了 → 用新的 lattice 再送
+  3. 等待時又比了新的詞或刪掉一個詞 → 改等新的 lattice（不會用舊的候選）；等待時再按 `s`／合掌不重複送出；`c` 清空照常
+  4. 退回逐詞確認後，最後的造句（`make_sentence_v2`）在 lattice 模式也改成背景呼叫（畫面不凍結）；等待時不開始錄新的詞
+- 成本與副作用（照實寫）：提早送出時，比一句 N 個詞最多送 N 次（原本 1 次，若比劃者改詞再加）。
+  本機 Ollama 只是多用 GPU；**Groq 免費方案每個模型每天 100 次請求會用得更快**；比劃時 GPU 同時跑 LLM，可能讓 MediaPipe 掉幀（只描述，筆電上看）
+- 指標：**不改登記的延遲上限與選模型規則**（仍用 `lattice_eval.py` 量的每次呼叫延遲，p90 ≤ 3 秒、最大 ≤ 5 秒）。
+  新增**描述用**的「使用者實際等待」：從合掌／`s` 到候選出現的秒數，記在 `--log` 的 `lattice_send`／`lattice_reject` 事件（`wait=…s`，以及結果是不是提早送出時已經算好的 `ready=1/0`）；
+  不用它選模型，也不用它判斷 120b 是否通過
+- 預期（看結果之前寫）：最後一個詞放下要 0.6 秒才結束（`segment.py` END_S），再舉起雙手合掌並穩定 0.5 秒（`gesture.py` HOLD_S），
+  所以合掌觸發時，提早送出的請求通常已經跑了 1 秒以上。一次就有合格候選的情況，使用者等待預期大多在 1 秒以內；要重問的情況仍要多等約一次呼叫
+
+### 程式與功能測試（2026-12-18，依上面的補登記）
+
+- `lattice.Prefetcher`：背景執行緒呼叫 LLM；同時最多一個請求，跑的時候又要新的 → 只記最新的一個，跑完再送（中間的不送）；
+  結果以 lattice 內容為鍵；後端連不到換下一個，有回應但沒有合格候選不換；背景出錯回傳空的候選（不會讓畫面一直等）
+- `demo.py --lattice`：送出只登記「開始等」，每幀 `poll()` 檢查結果；等待時顯示 `making sentences... N.Ns`；`--no-prefetch` 關掉提早送出。
+  `--log` 的 `lattice_send`／`lattice_reject` 多記 `wait=`（合掌／s 到候選出現的秒數）、`ready=`（按下時是否已算好）、`head=`（請求比按下早開始幾秒）；新事件 `lattice_prefetch`、`lattice_cancel`
+- **補登記之外加的一項（功能測試時發現，照實記錄）**：demo 開始時在背景把 Ollama 模型載入並保留 30 分鐘（`Backend.warm()`），離開時卸載。
+  原因：Ollama 閒置 5 分鐘會卸載模型，第一次造句要多等載入（實測 warm 一次 5.8 秒，筆電用電池時）；雲端後端不做事。離開時卸載也符合共用伺服器「用完卸載」的規則
+- 單元測試 `tests/test_lattice.py` 16 組通過（新增：一次一個且最新的優先、後端換手與錯誤不卡住、warm／unload），連跑 5 次沒有不穩定；
+  其餘 test_sentence、test_gesture、test_cross、test_segment、test_speech 通過
+- 不加 `--lattice`：同一組按鍵在改之前（`29636fb`）與改之後的 `--log` 事件完全相同（7 個事件）
+- 實際跑 demo（重播模式、假辨識、本機 Ollama qwen3.5:4b，按鍵由程式送；**筆電當時用電池**）：
+
+| 情境 | 結果 |
+|---|---|
+| 提早送出，最後一個詞後 9 秒才送出 | `wait=0.00s ready=1`：候選立刻出現 |
+| 關掉提早送出（`--no-prefetch`），詞後 2 秒送出 | `wait=4.58s`，等待期間畫面照常更新（畫了 45 張，原本會停住） |
+| 送出後 0.3 秒又比一個詞 | 改等 3 個詞的 lattice，候選用到新加的 TELL；`wait=7.28s`，畫面照常更新（70 張） |
+
+- **發現：筆電用電池時 LLM 慢約 3 倍**。同一個 qwen3.5:4b、模型全部在 GPU：插電（12/17）每秒 92 token、一次呼叫約 1.3 秒；
+  用電池（12/18，電量 81%，電源計畫「平衡」）顯示卡時脈 240～1470 MHz、功耗 19～44 W，每秒 31 token、一次呼叫約 4 秒。
+  **上台用本機模型一定要插電**。用電池時每次呼叫比每個詞的間隔（約 2 秒）還久，提早送出的請求會排隊，等待時間縮短得有限
+- 已知限制：第一個詞排進去時也會提早送出（1 個詞的 lattice），這個結果多半用不到；用電池這種慢的情況下會擋住後面 2 個詞的請求。
+  插電時一次呼叫（約 1.3 秒）比比一個詞（約 2 秒）快，預期不會擋到；要不要改成 2 個詞以上才送，等插電實測後再決定
+- 這些都是功能測試，不是登記的延遲量測；登記的延遲上限與選模型規則不變
+
+### 使用者決定：lattice 用 v1、前三名（2026-12-18，在建任何真實 lattice 之前）
+
+- 時程圖第 ⑧ 項曾寫「v2 前 5 名 + LLM 造句」，與登記（前三名、v1 的 out-of-fold 機率）不一致；使用者決定**維持登記：v1、前三名**
+- 所以 dev lattice 照原登記用 `outputs/final/probs/demo30_*`（v1 部署大小，seed 0 的 5 折 out-of-fold），測試集用 webcam session A 的 v1 辨識結果；程式與登記都不改
+- demo 若之後改用 v2（依「MS-ASL 資料擴充」的登記，要先做 v2 webcam 驗證），lattice 的 dev 結果不一定適用，要另外登記重做
+## lattice dev 執行紀錄（2026-12-18，cguhpc2 自架 session；分支 `claude/lattice-llm-candidates`）
+
+### 前置
+- 14:11 `tests/test_lattice.py` 16 組通過；`docs/llm_eval_set.csv` sha256 `ca7ce059…` 不變，`sentence.py` 自 `82ec50d` 起沒改
+- **程式修正（建 lattice 之前）**：`lattice_build.py` 第一次執行失敗——`save_probs.py` 把 `video_id` 存成 object 陣列，`allow_pickle=False` 讀不到。
+  改成只有 `video_id` 這一欄用 `allow_pickle=True` 讀（伺服器自己產生的檔案），commit `9eacc74`（14:12:00）；Windows 寫程式時沒有真資料，所以沒測到
+- 14:12:06 `python scripts/lattice_build.py --set dev` → `outputs/lattice/dev_lattices.jsonl`，100 個（20 序列 × 5，seed 0）
+  - **覆蓋率 75/100**（Wilson 95% 66～82%）：正確詞序列每個位置都在前三名，= LLM 能答對的上限
+  - 每個位置都是第 1 名正確（= 對照組詞@1 的上限）：53/100（43～62%）
+  - 255 個位置中正確詞排名：第 1 名 195（76.5%）、第 2 名 29（11.4%）、第 3 名 5（2.0%）、不在前三名 26（10.2%）
+- GPU 0（RTX 4000 Ada 20 GB）空著（GPU 1 有別的服務）；`CUDA_VISIBLE_DEVICES=0 nohup ~/local/bin/ollama serve`，**Ollama 0.34.4**，只聽 127.0.0.1
+- 14:12～14:16 pull qwen3.5:9b（6.6 GB）、gpt-oss:20b（13 GB）；qwen3.5:4b、qwen3.8:27b 原本就有
+
+- 照實註明：上一節「使用者決定：v1、前三名」的 commit（`7d39ba7`）是 14:15:16，dev lattice 是 14:12:06 建的，所以那節標題的「在建任何真實 lattice 之前」以 commit 時間看不成立；
+  但建 lattice 用的就是 v1、前三名（與登記相同），內容沒有差別
+
+### 對照組的定義（看任何模型結果之前補寫）
+- 登記的對照組 =「每個位置取第一名 → `make_sentence_v2`（demo 現在的設定）」。詞@1 跟模型無關；意思@1 取決於造句的模型，登記沒寫是哪一個
+- 定為：**決策規則 2 用 qwen3.5:4b 的對照組**（demo 現在預設的模型，S2），也就是 prompt 定版那一輪 `--baseline` 的結果；
+  其他模型也加 `--baseline`，它們自己的對照組只列出、不用於規則
+- 各模型的輸出：`outputs/lattice/runs_dev_lattices_<tag>.jsonl`；qwen3.5:4b 的 tag 是 prompt 版本（v1～v4），其他模型是 `<模型>_<定版>`
+
+### prompt 定版（只用 qwen3.5:4b、只看 dev）
+
+- **v1 第一次（14:19～14:38，中斷，不採用）**：`lattice_eval.py … --baseline --tag v1`。發現兩件事：
+  1. 對照組（`make_sentence_v2`，num_ctx 2048）和 lattice（num_ctx 4096）交錯呼叫，**Ollama 每次都重新載入模型**，每個 lattice 多約 6 秒
+     （Ollama 記錄：lattice 那次呼叫本身約 1.3 秒，每秒 85～90 token）。改成對照組在所有 lattice 之後才跑（`1bc93d1`；輸出不受影響）
+  2. 跑到第 71 個時被 Claude Code 背景工作的 20 分鐘上限停掉；程式最後才寫檔，**沒有留下輸出**。看過的只有進度行（候選數、命中、秒數）
+- **v1（14:38～14:42，`1bc93d1`）**：GPU 比例 1.0（2.91 GB）。詞@1 53/100、**詞@3 57/100**、退回 4/100、重試 14；對照組詞@1 53/100；
+  延遲中位數 1.42、p90 2.58、最大 3.06 秒（伺服器，只描述）
+  - 覆蓋到卻沒答對 18 個。主要原因：(a) 模型每次都給 3 個候選，但很多被檢查擋掉（沒疑問詞卻寫成問句 28 次、照抄 11 次、
+    英文用了沒選的詞 6+5+3 次），最後只剩 1 個候選的 31 次；(b) 挑了機率高但說不通的組合（WANT + NO → I want no.，PIZZA 0.19 沒選）；
+    (c) 同一個詞出現在好幾個位置時（WHAT／WANT），glosses 給成 3 個詞配 2 個位置，兩次都退回
+- **v2（看過 v1 結果後改；在跑之前 commit）**：`PROMPT_VERSION = "lattice-v2"`，只改規則 1、2 與候選數：
+  - 「Give up to 3」→「Give 3 candidates」
+  - 規則 1 加「glosses 的數目要等於編號的行數」（針對 c）
+  - 規則 2 改成明確的組法：候選 1 = 每個位置的第一名，說不通（例：\"I read red.\"）才在能修正的位置換第二名；
+    候選 2、3 = 把一兩個「第一名沒把握」（機率低或跟第二名接近）的位置換成第二或第三名；每個候選都要說得通（針對 a、b）
+  - 新加的文字沒有 30 詞詞表裡的詞（一開始寫的例子 \"I want no.\" 用到 WANT、NO，而且來自 dev，commit 前改成 READ／RED）；兩個例句不變
+  - 對照組不跑（與 prompt 無關，用 v1 那一輪的）
+- **v2（14:43～14:46，`9a13793`）**：詞@1 55/100、**詞@3 60/100**、退回 5/100、重試 14；延遲中位數 1.45、p90 2.71、最大 3.15 秒
+  - 覆蓋到卻沒答對 15 個。其中 7 次模型**寫出了正確的詞組合，但被檢查擋掉**：沒疑問詞卻寫成是非問句（Do you want a computer?、Does your mother work?）、
+    glosses 有 DOG 英文卻沒有 dog（What do you eat?）、No one likes apples. 等；其餘是說不通的組合（I want a man.、What do you work?）
+- **v3（看過 v2 結果後改；在跑之前 commit）**：`lattice-v3`，只改規則 3、4：
+  - 規則 3 加「每個候選自己檢查：glosses 裡的每個詞都出現在英文裡，英文沒有清單上其他（沒選）的詞」
+  - 規則 4 加「是非問句（Do you ...? / Does she ...?）也不行」
+  - 新加的文字沒有詞表裡的詞（除了規則 4 原本就列的疑問詞）
+- **v3（14:46～14:49，`cfabbc4`）**：詞@1 59/100、**詞@3 64/100**、退回 3/100、重試 10；延遲中位數 1.41、p90 1.68、最大 3.15 秒
+  - 覆蓋到卻沒答對 11 個：被檢查擋掉的正確組合剩 2 個 lattice（What does the man want to drink? 多加了 what；No one likes apples.）；
+    其餘多半是「第一名的組合說不通卻照選」（I want no.、I want a man.、I want before.），正確詞在第二名
+- **v4（最後一版，看過 v3 結果後改；在跑之前 commit）**：`lattice-v4`，規則不變，只加第三個例句：
+  第一名的組合說不通（COOK + SHOE），候選 1 改用第二名（I cook soup.）。例句的詞 COOK、BOOK、LOOK、SHOE、SOUP、SHE 都不在 30 詞詞表、
+  dev 集、評估集、測試集裡（單元測試 `test_prompt_examples_do_not_overlap_sets` 通過）。依登記，這是 v1 之後的第 3 版，之後不再改
+- **v4（14:50～14:52，`ce5810a`）**：詞@1 54/100、**詞@3 59/100**、退回 3/100、重試 7；延遲中位數 1.42、p90 1.58、最大 3.16 秒
+
+| prompt | 詞@1 | 詞@3 | 退回 | 重試 | 延遲中位數 / p90 / 最大（秒） |
+|---|---|---|---|---|---|
+| v1 | 53 | 57 | 4 | 14 | 1.42 / 2.58 / 3.06 |
+| v2 | 55 | 60 | 5 | 14 | 1.45 / 2.71 / 3.15 |
+| **v3** | **59** | **64** | 3 | 10 | 1.41 / 1.68 / 3.15 |
+| v4 | 54 | 59 | 3 | 7 | 1.42 / 1.58 / 3.16 |
+
+（qwen3.5:4b，dev 100 個 lattice；覆蓋率 75、對照組詞@1 53。v1→v3 多 7 個 lattice，100 個、同序列 5 次抽樣相關，這個樣本量無法確定差距是真的）
+- **定版 = v3**（dev 詞@3 最高，依登記規則 1）。`src/aslcv/lattice.py` 改回 `cfabbc4` 的內容（`PROMPT_VERSION = "lattice-v3"`）；v4 的文字留在 `ce5810a`
+
+### 所有模型跑 dev（定版 v3，`d0d30cd`；2026-12-18 14:53～15:51，`lattice_eval.py --lattices outputs/lattice/dev_lattices.jsonl --llm-model <模型> --baseline --tag <模型>_v3`）
+
+- 每個模型開始前檢查 GPU 0（都是 2 MiB，沒人用）；依序 qwen3.5:4b → qwen3.5:9b → gpt-oss:20b（`--llm-think low`）→ qwen3.8:27b；每個跑完自動卸載（keep_alive 0）
+- `/api/ps` GPU 比例：qwen3.5:4b 2.91 GB **1.0**、qwen3.5:9b 5.21 GB **1.0**、gpt-oss:20b 11.86 GB **1.0**、qwen3.8:27b 16.09 GB **1.0**（全部在 GPU）
+- gpt-oss 的 `think: "low"`：Ollama 0.34.4 接受、沒有錯誤；暖機 27.65 秒
+- 重現性：qwen3.5:4b 用同一 prompt 重跑，候選與 v3 那一輪 **100/100 相同**，對照組與 v1 那一輪 100/100 相同（temperature 0 可重現）
+- 對照組（`make_sentence_v2`）的 gpt-oss：它關不掉 thinking，對照組每句 12～20 秒，100 句約 21 分鐘；17 句重試後仍沒過檢查（demo 會顯示詞序列）。
+  各模型對照組沒過檢查的：4b 12、9b 7、27b 2、gpt-oss 17（都算意思錯）
+- 意思對：Claude 依 9/28 原則判（只照抄 → 錯；主詞換人、否定消失、沒主詞的陳述句寫成命令句 → 錯；冠詞、所有格、單複數、時態不改變意思 → 對），
+  每格寫理由：`docs/lattice_judge_dev_<模型>_v3.csv`（只有詞序列與模型的句子）。和期望答案完全相同的自動判對；人工判的：4b 21、9b 16、gpt-oss 33、27b 4 列
+
+| 模型（dev，100 個 lattice） | 覆蓋率 | 詞@1 | **詞@3** | 意思@1 | **意思@3** | 退回 | 該模型對照組 詞@1 / 意思@1 | 伺服器延遲 中位數 / p90 / 最大（秒，只描述） | 20 序列中 詞@3 比對照組詞@1 多／少 |
+|---|---|---|---|---|---|---|---|---|---|
+| qwen3.5:4b | 75（66～82） | 59（49～68） | **64（54～73）** | 52（42～62） | **56（46～65）** | 3（1～8） | 53 / 53 | 1.42 / 1.70 / 3.15 | 9 / 1 |
+| qwen3.5:9b | 75 | 56（46～65） | **64（54～73）** | 52（42～62） | **60（50～69）** | 3（1～8） | 53 / 53 | 2.34 / 3.81 / 4.87 | 9 / 1 |
+| gpt-oss:20b（low） | 75 | 64（54～73） | **69（59～77）** | 54（44～63） | **59（49～68）** | 2（1～7） | 53 / 48 | 10.29 / 20.80 / 40.79 | 12 / 1 |
+| qwen3.8:27b | 75 | 61（51～70） | **70（60～78）** | 61（51～70） | **70（60～78）** | 1（0～5） | 53 / 53 | 2.84 / 3.19 / 5.56 | 10 / 0 |
+
+（數字 = 100 個中的個數 = 百分比；括號是 Wilson 95% 區間，把 100 個當獨立，但同一序列的 5 次抽樣相關，實際區間更寬。
+**決策用的對照組 = qwen3.5:4b：詞@1 53、意思@1 53**（看結果之前定的，見「對照組的定義」）。伺服器延遲是 RTX 4000 Ada 上 dev lattice 的時間，**不是登記的延遲上限依據**）
+
+### 依登記的規則（不另訂規則）
+
+- **規則 2（要不要推薦 lattice 模式）**：門檻 = 詞@3 ≥ 53 + 10 = **63** 且 意思@3 ≥ 53 + 10 = **63**
+  - qwen3.8:27b：70 / 70 → **兩個條件都成立**
+  - qwen3.5:4b 64 / **56**、qwen3.5:9b 64 / **60**、gpt-oss:20b 69 / **59** → 詞@3 成立、**意思@3 不成立**
+  - 規則寫的是「選定的模型」，所以結論依部署選項而定：**選到 qwen3.8:27b 的部署 → 推薦；選到 qwen3.5:4b／9b 或 gpt-oss 的部署 → 不推薦，`--lattice` 只當選項**
+  - 4b、9b、gpt-oss 詞@3 夠、意思@3 不夠的原因：詞選對了，但句子把主詞或對象換掉（What dog do you want?、I work for my mother.）或寫成命令句（Yes, go to school.）
+- **規則 3（每個部署選項選模型）**：延遲上限以延遲集（`docs/lattice_latency_set.json`）為準，p90 ≤ 3 秒、最大 ≤ 5 秒
+
+| 部署選項 | 跑得動的模型 | 延遲集 | 依規則 |
+|---|---|---|---|
+| MacBook Air 16GB 本機 | qwen3.5:4b、qwen3.5:9b | **待量** | 兩者 dev 詞@3 同為 64（差 0 ≤ 3）→ 兩個都通過的話選比較快的；**沒量之前不選**。不論選哪個，規則 2 都不成立 → 不推薦 lattice |
+| Mac mini 32GB | qwen3.8:27b | **待量** | 通過的話 → qwen3.8:27b，規則 2 成立 → 推薦 |
+| 實驗室 RTX 4000 Ada（筆電經 ssh） | 四個都可以 | **待量**（要從筆電端量） | 依 dev 詞@3：27b 70、gpt-oss 69（差 1 ≤ 3，選快的；伺服器上 27b 快很多）、4b／9b 64。27b 通過的話 → qwen3.8:27b → 推薦 |
+| Groq（要先由組內同意） | 已量：qwen/qwen3.8-27b 通過（0.95 / 2.14 / 2.48）；gpt-oss-20b、gpt-oss-120b 不通過（p90） | 已量 | 通過的只有 qwen3.8-27b → **qwen/qwen3.8-27b**，規則 2 依本機 qwen3.8:27b 的 dev 成立 → 推薦；但 Groq 版本沒有（也不能）跑 dev，見限制 |
+| （參考）Windows RTX 5060 本機 | qwen3.5:4b（已量通過 1.43 / 2.78 / 2.98）；9b 沒量 | 部分 | 不是登記的部署選項；4b → 規則 2 不成立 |
+
+### 限制（照實寫）
+- **dev 同時用來調 prompt（只用 qwen3.5:4b，v1～v4 看了 4 次）與選模型，數字偏樂觀**；真正的數字要看測試集（session A，只跑一次）
+- 只有 100 個 lattice、20 個序列，每序列 5 次抽樣相關：
+  - 27b 與 gpt-oss（70 vs 69）、4b 與 9b（64 vs 64）的差距**這個樣本量無法判斷**
+  - 27b 意思@3 70 與 4b 56 差 14 個，區間（60～78 vs 46～65）有重疊，方向一致但不能說很確定
+- prompt 是用 qwen3.5:4b 調的，對其他模型不一定是最好的；這是登記的做法
+- 意思對由 Claude 判（dev 依登記可以）；判分標準與 9/28 相同，但只有一個判分者
+- Groq 的 qwen3.8-27b 不一定和本機 Ollama 的 qwen3.8:27b（Q4 量化）輸出一樣，而且 Groq 上它沒有被強制照 schema 輸出（12/17 試跑看到欄位名稱寫錯）；
+  依資料規則 dev lattice 不能送 Groq，所以 Groq 版本的準確率**無法在 dev 驗證**
+- 伺服器延遲只描述：gpt-oss:20b 在這張卡上中位數 10 秒，連對照組都要 5.6 秒，現場用不了；27b 伺服器上 p90 3.19 秒，經 ssh 從筆電量可能更慢
+- 中途偏離與修正：`lattice_build.py` 的 `video_id` 讀取（`9eacc74`）、對照組交錯造成重新載入（`1bc93d1`）、v1 第一次被時間上限停掉（沒有輸出），都在上面記了
+- 合併 commit `24b80f9` 的訊息是 git 預設的英文（已推送，不改寫歷史）
+
+### 收尾
+- 15:51 所有模型都已卸載（`/api/ps` 空的）；`ollama serve` 已關（GPU 0 回到 2 MiB）
+- 單元測試 `tests/test_lattice.py` 16 組通過（定版 v3）；`sentence.py`、評估集沒改、沒跑；session B、測試集沒碰
+
+### 還沒做
+1. MacBook Air（qwen3.5:4b、9b）、Mac mini（qwen3.8:27b）、筆電經 ssh 到實驗室的延遲集
+2. 測試集：要等使用者看過 dev 結果並明確同意，才 `lattice_build.py --set test` 與 `lattice_eval.py … --final`（選定的模型與對照組各一次）；意思對由組員判
+3. Groq 要不要用（會送出現場比的詞序列）由組內決定
+
+### 伺服器本機的延遲集（2026-12-19，只描述、不是登記的延遲量測；在量之前寫）
+- 目的：登記的「實驗室」選項要從筆電經 ssh 量（筆電端看到的時間）。伺服器本機量到的是**下限**（少了網路與 ssh）：
+  如果本機的 p90 就超過 3 秒，這個選項不可能通過；本機通過則**不代表**經 ssh 也通過
+- 量：qwen3.5:4b、qwen3.5:9b、qwen3.8:27b（gpt-oss:20b 在 dev 上中位數就 10 秒，不量），`lattice_eval.py --lattices docs/lattice_latency_set.json --tag server_<模型>`，定版 v3
+- 不用這個結果選模型；選模型仍等筆電經 ssh、Mac mini、MacBook Air 的延遲集
+- **結果（14:50～14:53，`355019d`；Ollama 0.34.4，GPU 比例都是 1.0；跑完卸載、`ollama serve` 已關）**：
+
+| 模型（伺服器本機，延遲集 20 個，暖機後含重試） | 中位數 / p90 / 最大（秒） | 本機就超過上限？ |
+|---|---|---|
+| qwen3.5:4b | 1.44 / 2.80 / 3.25 | 否（經 ssh 要再量） |
+| qwen3.5:9b | 3.26 / **4.55** / **5.19** | **是**（p90、最大都超過） |
+| qwen3.8:27b | 2.91 / **3.25** / 3.34 | **是**（p90 超過 3.0） |
+
+  - 依上面事先寫的推論：**實驗室選項下，qwen3.8:27b、qwen3.5:9b 不可能通過延遲上限**（經 ssh 只會更慢）；gpt-oss:20b 也不可能（dev 中位數 10 秒）。
+    實驗室選項剩 qwen3.5:4b 待經 ssh 確認；4b 依規則 2 不推薦 lattice
+  - 合成 lattice 上的詞@3（4b 7/20、9b 5/20、27b 8/20）只描述，干擾詞是隨機的，不代表 demo
+- 所以 qwen3.8:27b 還可能通過延遲上限的只剩 **Mac mini 32GB（待量）** 與 **Groq（已量通過，要組內同意）**
+
+### 筆電端還要量的延遲集（指令；筆電要先有這個分支的 `src/`、`scripts/`、`docs/`）
+- MacBook Air（插電、關掉其他程式）：
+  `python scripts/lattice_eval.py --lattices docs/lattice_latency_set.json --llm-model qwen3.5:4b --tag air_qwen3.5-4b`，9b 同樣（`--tag air_qwen3.5-9b`）
+- Mac mini：`python scripts/lattice_eval.py --lattices docs/lattice_latency_set.json --llm-model qwen3.8:27b --tag mini_qwen3.8-27b`
+- 實驗室經 ssh（伺服器先 `CUDA_VISIBLE_DEVICES=0 nohup ~/local/bin/ollama serve`；用 11435 避免和筆電本機 Ollama 衝突）：
+  筆電 `ssh -N -L 11435:localhost:11434 at`，另一個終端機
+  `python scripts/lattice_eval.py --lattices docs/lattice_latency_set.json --llm-model qwen3.5:4b --llm-url http://localhost:11435 --tag ssh_qwen3.5-4b`
+- 量完把 `outputs/lattice/runs_lattice_latency_set_*.jsonl` rsync 回伺服器（只有合成 lattice 的結果）
+
+### MacBook Air qwen3.5:4b 延遲集（2026-12-21 送回）：**量測失敗，沒有延遲資料**
+
+- 檔案：`outputs/lattice/runs_lattice_latency_set_air_qwen3.5-4b.jsonl`（12/21 19:54 rsync 回伺服器；backend `ollama:qwen3.5:4b@http://127.0.0.1:11434`、prompt `lattice-v3`）
+- **20/20 筆都是連線錯誤**：`URLError(ConnectionRefusedError(61, 'Connection refused'))`，每筆約 0.0001 秒、`attempts = 0`、沒有任何候選 →
+  量的時候筆電上的 Ollama 沒有在跑（沒有 `ollama serve`），**沒有任何一筆送到模型**
+- 依 `lattice_eval.py` 的定義，連線錯誤不算延遲 → 能算延遲的 0 筆，**中位數／p90／最大、退回、重試都無法計算，無法依規則 3 判定**；
+  MacBook Air 選項的 qwen3.5:4b 仍是**待量**（這份檔案不採用，保留為紀錄）
+- 對照：伺服器本機 qwen3.5:4b（12/19，同一份延遲集、定版 v3）20/20 正常：1.44 / 2.80 / 3.25 秒，重試 4 個 lattice（各重試 1 次）、退回 3 個
+- 這只影響「Groq 斷線時的備案」：#25 的組內決定（主後端 Groq qwen/qwen3.8-27b）不變；qwen3.5:4b 依規則 2 本來就不推薦 lattice，
+  就算之後量到通過延遲上限，也只當備案
+- 重量（MacBook Air，插電、關掉其他程式）：先開 Ollama（`ollama serve` 或打開 Ollama app），確認 `ollama list` 有 qwen3.5:4b，再
+  `python scripts/lattice_eval.py --lattices docs/lattice_latency_set.json --llm-model qwen3.5:4b --tag air_qwen3.5-4b`；
+  跑之前把這份失敗的檔案改名（例如加 `_connrefused`）避免被覆蓋或混淆
+
+#### 重量結果（2026-12-21 20:03 送回；`runs_lattice_latency_set_air_qwen3.5-4b.jsonl`）：**不通過延遲上限**
+- 失敗的那份已改名 `runs_lattice_latency_set_air_qwen3.5-4b_connrefused.jsonl` 一起送回，保留為紀錄、不採用
+- 重量：20/20 筆正常（連線錯誤 0），qwen3.5:4b、`lattice-v3`、MacBook Air 本機 Ollama（`127.0.0.1:11434`）
+
+| qwen3.5:4b，延遲集 20 個（暖機後、含重試） | 中位數 / p90 / 最大（秒） | 重試 | 退回 | 通過上限？（p90 ≤ 3、最大 ≤ 5） |
+|---|---|---|---|---|
+| **MacBook Air 本機（12/21）** | **9.01 / 18.52 / 21.43** | 8 個 lattice 各重試 1 次 | 4 個 | **否**（20 個全部超過 5 秒；最快 7.2 秒） |
+| 伺服器本機（12/19，對照，不是登記的部署選項） | 1.44 / 2.80 / 3.25 | 4 個 lattice 各重試 1 次 | 3 個 | p90 與最大都在上限內（只描述） |
+
+- **依規則 3**：MacBook Air 選項的 qwen3.5:4b **不通過**延遲上限 → 不能被選；qwen3.5:9b 比 4b 慢（伺服器上就是 3.26 / 4.55 / 5.19），不再量，視為不通過。
+  → **MacBook Air 本機沒有合格的 lattice 模型**（原因沒有查；只記錄量到的時間）
+- 這只影響「Groq 斷線時的備案」：#25 的組內決定（主後端 Groq qwen/qwen3.8-27b）不變；4b 依規則 2 本來就不推薦 lattice
+
+### demo 備案改變（2026-12-21，使用者決定；依 Air 延遲不通過）
+- 原備案（#25「組內決定：展示時使用 Groq」）：Groq 連不到或逾時 → 筆電本機 qwen3.5:4b 的 lattice（整句）→ 逐詞確認
+- **改為**：
+  - **網路斷線**：改用**手機熱點**重新連網，繼續用 Groq（主後端不變）
+  - **完全離線**：改跑**逐詞模式（A）**——demo 不加 `--lattice`，逐詞確認後再造句
+  - **不用** MacBook Air 本機 qwen3.5:4b 的整句（lattice）模式：延遲集中位數 9 秒、最大 21 秒，比劃者等不了
+- 逐詞模式確認完之後的造句（`make_sentence_v2`）仍照 #25 用筆電本機 Ollama；那是一次一句，和 lattice 的延遲集不是同一件事，這次沒有改
+- 只記錄決定；`demo.py` 沒有改（啟動指令裡的 `--lattice-fallback` 是程式的自動備案，要不要從上台指令拿掉由組內決定）
+
+## 補登記：gpt-oss:120b 加入 dev 比較（只當參考）（2026-12-19，使用者決定；登記時間以本節的 commit 時間為準，在下載與跑 120b 之前）
+
+- 背景：Groq 選項依規則 3 只有 qwen/qwen3.8-27b 通過延遲上限；gpt-oss-120b 在 Groq 的 p90 3.42 秒（3 題重問造成）不通過，而且依資料規則 dev lattice 不能送 Groq，
+  所以 120b 一直沒有 dev 準確率。12/17 合成 lattice 的試跑（只描述）120b 詞@3 13/20、27b 6/20，使用者想知道 120b 在真實 dev 上的表現
+- **照實註明：這是看過其他四個模型的 dev 結果、看過 Groq 延遲之後才加的**
+- 做法：在伺服器本機（cguhpc2，RTX 4000 Ada 20 GB + 系統記憶體 188 GB）用 Ollama 跑 `gpt-oss:120b`（約 65 GB，GPU 放不下，一部分在 CPU，記錄 GPU 比例），
+  資料不離開伺服器。設定同其他模型：定版 prompt v3、temperature 0、seed 0、`--llm-think low`、num_ctx 4096；不跑對照組（決策用的對照組是 qwen3.5:4b，已有）
+  - `lattice_eval.py --lattices outputs/lattice/dev_lattices.jsonl --llm-model gpt-oss:120b --llm-think low --tag gpt-oss-120b_v3`
+  - 意思對由 Claude 依同一套原則判（`docs/lattice_judge_dev_gpt-oss-120b_v3.csv`）
+- **延遲標準不變（p90 ≤ 3 秒、最大 ≤ 5 秒）**：120b 在 Groq 不通過，所以依規則 3 **不能被選**；它的 dev 結果**只當參考**，不改變任何部署選項的選擇與規則 2 的結論。
+  伺服器上的延遲（CPU 參與，會很慢）不代表任何部署選項
+- 限制：伺服器的 Ollama 版本（Q4 量化）與 Groq 上的 openai/gpt-oss-120b 不一定輸出相同，dev 結果只是 Groq 版本的近似；
+  Groq 免費方案每個模型每天 100 次請求，提早送出會讓每句送多次
+- 使用者另外要在筆電上用 Groq 的 120b 實際試 demo：那是使用者自己的試用（會把現場比的詞序列送到 Groq），不是登記的量測，不記成結果；正式上台用不用外部 API 仍要組內決定
+- **結果（2026-12-19 15:17～15:57，`d818ca8`；`outputs/lattice/runs_dev_lattices_gpt-oss-120b_v3.jsonl`）**：pull 15:04～15:17（65 GB）；`/api/ps` 61.52 GB、**GPU 比例 0.288**（其餘在 CPU）；
+  `think: "low"` 接受；跑完卸載、`ollama serve` 已關。意思對由 Claude 判（`docs/lattice_judge_dev_gpt-oss-120b_v3.csv`；人工判 15 列，
+  新判的 2 句：No, I like apple. → 錯（否定消失）；What do you want, dog? → 對（想要的仍是狗，不自然））
+
+| 模型（dev 100 個，定版 v3） | 詞@1 | 詞@3 | 意思@1 | 意思@3 | 退回 | 重試 | 伺服器延遲 中位數 / p90 / 最大（秒，CPU 參與，只描述） |
+|---|---|---|---|---|---|---|---|
+| gpt-oss:120b（參考） | 65（55～74） | **71（61～79）** | 64（54～73） | **69（59～77）** | 0 | 0 | 22.48 / 33.76 / 51.00 |
+| qwen3.8:27b（比較用，12/18） | 61（51～70） | 70（60～78） | 61（51～70） | 70（60～78） | 1 | 2 | 2.84 / 3.19 / 5.56 |
+
+  - 120b 與 27b 的差距（詞@3 71 vs 70、意思@3 69 vs 70）**這個樣本量無法判斷**；120b 沒有退回、沒有重試
+  - 依補登記：延遲標準不變，120b 在 Groq 的 p90 3.42 秒不通過 → **不能被選，結論不變**（規則 2、3 的結果同 12/18）
+  - 伺服器版本（Ollama，量化）不一定等於 Groq 的 openai/gpt-oss-120b；Groq 上 120b 的 3 題重問（12/17，合成 lattice）在這裡的 dev 上沒有出現
+
+## 補登記：lattice 測試集與 120b 參考（2026-12-21，使用者決定；登記時間以本節的 commit 時間為準，在 build 測試集之前）
+
+- 使用者同意跑測試集（`docs/llm_lattice_test_set.csv` 20 序列 × webcam session A 的 v1 預測，每序列抽 5 次、seed 1 → 100 個；`lattice_build.py --set test`）。
+  **只跑一次**：`lattice_eval.py` 一律加 `--final`（輸出已存在就拒絕）；跑完不再改 prompt、模型或規則
+- **規則 4 的「選定的模型」= 組內決定的 Groq `qwen/qwen3.8-27b`**（見「組內決定：展示時使用 Groq」）。但依資料規則，`outputs/` 產生的測試集**不能送 Groq**，
+  所以用**伺服器本機 Ollama 的 `qwen3.8:27b`** 代替。照實寫：本機（Q4 量化）與 Groq 上的模型**不一定輸出相同**，測試集的數字是本機版本的
+- **對照組** = qwen3.5:4b 的 `--baseline`（每個位置取第一名 → `make_sentence_v2`，demo 現在的設定），與 dev 的「對照組的定義」相同。
+  實作：qwen3.8:27b 那一次執行加 `--baseline` 時，程式的對照組會用同一個 `--llm-model`；為了讓對照組是 qwen3.5:4b，對照組另外用
+  `--llm-model qwen3.5:4b --baseline --final --tag qwen3.5-4b_baseline` 跑一次（這次執行也會產生 4b 的 lattice 候選，**只列出、不參與任何結論**）
+- **gpt-oss:120b 也在伺服器本機跑一次測試集，只當參考**（同 12/19 補登記：Groq 上延遲不通過 → 依規則 3 不能被選，不改任何結論）。
+  照實寫：**這是看過 dev 結果之後才加的**。設定 `--llm-think low`、不加 `--baseline`
+- 設定與 dev 相同：定版 prompt **v3**、temperature 0、seed 0、num_ctx 4096；qwen3.8:27b thinking 關
+- **意思對由組員判**（登記），Claude 不判：`lattice_score.py` 只產生判分表 `docs/lattice_judge_test_<tag>.csv`，英文與期望答案完全相同的自動算對，其餘留空
+- 依規則 4，結果照實記錄；規則 2 的推薦與否仍以 dev 為準（登記沒有寫測試集要重新套規則 2），測試集的數字只報告
+- 執行：伺服器 GPU 0（先看 `nvidia-smi`）、`nice`、`ollama serve` 只聽 127.0.0.1；順序 qwen3.8:27b → qwen3.5:4b（對照組）→ gpt-oss:120b（最慢，最後）；每個跑完卸載，全部做完關掉 `ollama serve`
+
+### lattice 測試集結果（2026-12-20 20:14～21:01，依補登記 `614525a`；cguhpc2 GPU 0、Ollama 0.34.4、只聽 127.0.0.1）
+
+- 照實註明：本節標題的日期依使用者指示寫 12-21，實際登記 commit 與執行都在 **2026-12-20**（commit `614525a` 20:14:10，build 20:14:24）
+- 20:14:24 `python scripts/lattice_build.py --set test` → `outputs/lattice/test_lattices.jsonl`（100 個 = 20 序列 × 5，seed 1；webcam session A 的 v1 預測，每詞 5 段）
+  - **覆蓋率 96/100**（Wilson 90～98%）；每個位置都是第一名正確：50/100（40～60%）
+  - 250 個位置中正確詞排名：第 1 名 192（76.8%）、第 2 名 29（11.6%）、第 3 名 25（10.0%）、不在前三名 4（1.6%）
+  - dev（WLASL）的覆蓋率是 75/100：session A 是同一個人、同一場景，正確詞多半留在前三名
+- 執行（每個都加 `--final`；`--final` 以輸出檔名判斷，每個 tag 一個檔，不需要改程式）：
+  - 20:14～20:21 `lattice_eval.py --lattices outputs/lattice/test_lattices.jsonl --final --tag qwen3.8-27b_v3 --llm-model qwen3.8:27b --baseline`（GPU 比例 **1.0**，16.09 GB）
+  - 20:21～20:25 `… --final --tag qwen3.5-4b_baseline --llm-model qwen3.5:4b --baseline`（GPU 比例 **1.0**，2.91 GB）：**決策用的對照組**
+  - 20:25～21:01 `… --final --tag gpt-oss-120b_v3 --llm-model gpt-oss:120b --llm-think low --llm-timeout 600`（GPU 比例 **0.288**，61.52 GB；`--llm-timeout 600` 與 12/19 dev 相同）
+  - 三次都沒有連線錯誤、沒有 429；每個跑完卸載，21:01 後 `ollama serve` 已關（GPU 0 回到 2 MiB）
+
+| 模型（測試集 100 個） | 覆蓋率 | 詞@1 | **詞@3** | 退回 | 對照組詞@1 | 意思@1／意思@3 | 伺服器延遲 中位數 / p90 / 最大（秒，只描述） |
+|---|---|---|---|---|---|---|---|
+| **qwen3.8:27b（選定模型的本機代替）** | 96（90～98） | 58（48～67） | **69（59～77）** | 1（0～5） | 50（40～60） | **待組員判分** | 2.88 / 3.52 / 6.65 |
+| qwen3.5:4b（只列出；它的 `--baseline` 是決策用對照組） | 96 | 53（43～62） | 64（54～73） | 4（2～10） | 50 | 待組員判分 | 1.44 / 2.75 / 3.36 |
+| gpt-oss:120b（**參考，不能被選**） | 96 | 64（54～73） | 80（71～87） | 0（0～4） | 50 | 待組員判分 | 20.08 / 29.68 / 42.29 |
+
+（數字 = 100 個中的個數 = %；括號是 Wilson 95% 區間，把 100 個當獨立，同序列的 5 次抽樣相關，實際更寬。
+對照組詞@1 = 每個位置取第一名，與模型無關，都是 50）
+
+- **qwen3.8:27b vs 對照組**：詞@3 69 vs 詞@1 50，多 19 個；20 個序列中 9 個詞@3 比對照組多、0 個比較少。測試集上沒有重新套規則 2（登記），只報告
+- **dev → 測試**：qwen3.8:27b 詞@3 dev 70 → 測試 69；對照組詞@1 dev 53 → 測試 50。兩邊資料來源不同（WLASL vs session A），差距在區間內，**這個樣本量無法判斷**有沒有變化
+- **120b（參考）**：詞@3 80，比 27b 多 11 個，區間（71～87 vs 59～77）有重疊；看完 dev 才加、延遲不通過，**不能被選、不改任何結論**
+- 本機 qwen3.8:27b 與 demo 實際用的 Groq `qwen/qwen3.8-27b` **不一定輸出相同**；測試集的數字是本機版本的
+- 對照組造句（`make_sentence_v2`）沒通過檢查、改顯示詞序列的：qwen3.5:4b 12 句、qwen3.8:27b 1 句、120b 沒跑對照組（這些算意思錯）
+- 伺服器延遲只描述（不是登記的延遲量測）；qwen3.8:27b 的 p90 3.52 秒與 12/19 本機延遲集的 3.25 秒同樣超過 3 秒，demo 依組內決定用 Groq
+
+### 測試集判分（組員判，Claude 不判）
+- 判分表（只產生）：英文與期望答案完全相同的已自動填 1，其餘留空
+  - `docs/lattice_judge_test_qwen3.8-27b_v3.csv`：119 列，**待判 4**
+  - `docs/lattice_judge_test_qwen3.5-4b_baseline.csv`：110 列，**待判 28**（其中 `who = top1` 的 14 列是決策用對照組的意思@1；`who = lattice` 的 14 列是 4b 自己的候選，只列出，但程式要全部填完才算分）
+  - `docs/lattice_judge_test_gpt-oss-120b_v3.csv`：80 列，**待判 21**（參考）
+- 判法：`meaning` 填 1／0、`reason` 寫理由；原則沿用 9/28（只照抄詞序列 → 錯；主詞換人、否定消失、沒主詞的陳述句寫成命令句 → 錯；冠詞、單複數、時態不改變意思 → 對）
+- 判完各跑一次 `python scripts/lattice_score.py --runs outputs/lattice/runs_test_lattices_<tag>.jsonl --judge docs/lattice_judge_test_<tag>.csv` 得到意思@1／意思@3，結果補進本節
+## X7 收尾：停在現有記錄（偏離登記；2026-12-19，使用者決定）
+
+- **決定**：X7 不再補錄，停在現有記錄。原因：期末時間不足，筆電鏡頭的時間改給 v2-2000 webcam 驗證（12/24 繳交）
+- **偏離的登記**：「A1 擴充」X7 一節（20 次：5 句 × 2 輪 × 一步／兩步）、「X7 補登記：兩種模式都加 `--cross`」（12/14 16:41，`943066f`）、
+  「X7 練習階段與引導程式：補登記」（12/14 16:55，`c5c99db`）
+- **現有有效次數**：
+  - 12/10 的 run01 已作廢、算練習（見「照實記錄（使用者告知，2026-12-14）」第 1 點）
+  - 12/14 之後的 run01 早於引導程式登記（`c5c99db`，16:55），依使用者，**不計入**
+  - **伺服器上沒有任何 X7 記錄檔**（`outputs/x7/` 不存在，筆電的記錄從未同步）。所以這裡**無法確認**引導程式登記之後有幾次有效的正式 run；
+    能在伺服器核對的有效次數 = 0。筆電上若另有記錄檔，未同步、未核對，不計入
+- **結論**：只寫「初步結果、樣本不足、無法判斷一步與兩步的差異」。最終錯詞數、確認秒數、重比與刪除次數都不報告數字
+- **一步／兩步的預設模式**：
+  - 依登記的決定規則，兩個條件**都成立**才用一步：條件 1（X1）成立（S4 定案後重跑：session A 一步 − 兩步 = 3.33 個百分點 < 5）；
+    **條件 2（X7）沒有資料、無法判斷** → 依規則，預設應維持**兩步**
+  - **demo 採用一步確認是使用者的選擇**（比錯可以用雙手食指交叉重比，`--cross`），**不是資料得出的結論**，這一點偏離登記的決定規則，報告照實寫
+  - 照實註明一步的已知風險：X1 在其他比劃者上，一步「沒比劃卻被加了詞」比兩步高（MS-ASL 12.50% vs 0.00%、WLASL 7.28% vs 0.81%，S4 定案後的數字）；
+    G1c 有 1/20 在交叉成形前先觸發 1 根手指，一步模式會直接誤加一個詞
+  - 本次**只改 STATUS.md**：`demo.py` 的 `--steps` 預設值（2）沒有改；上台要用一步就在指令加 `--steps 1`
+- PR #12（UI）原本標「X7 做完前不要合併」：X7 已收尾，可以進入審查
+
+### 更正（12/20）：伺服器上其實有 X7 記錄檔，有效次數 = 6
+
+- **原紀錄錯誤**：上面寫「伺服器上沒有任何 X7 記錄檔、能核對的有效次數 = 0」不對。使用者已在 **12/19 17:06** 把筆電的 `outputs/x7/` 同步到伺服器
+  （`/home/chuyi/cv_project/outputs/x7/` 的建立時間 12/19 17:06:56），**早於**寫那段紀錄的 commit（`ea0f804`，12/19 21:22）。
+  原紀錄寫成 0，是因為當時沒有重新檢查伺服器上的檔案，沿用了先前「沒有同步」的狀態
+- **檔案**（10 個；`ls -l` 第一行「總用量」不是檔案）：`notes.csv`、`practice_run01_step1.csv`、`run01_step1.csv`、`run02_step2.csv`～`run08_step2.csv`
+- **不計入**：
+  - `practice_run01_step1.csv`：12/10 的作廢 run01（已改名為練習）
+  - `run01_step1.csv`：只有 meta 一列（沒有比任何詞、沒有送出），檔案時間 12/14 16:51:39，早於引導程式登記（`c5c99db`，12/14 16:55:00），依原決定不計入
+  - `run08_step2.csv`（MOTHER LIKE PIZZA，兩步）：**沒有跑完**——三個詞都確認了（mother like pizza），但記錄裡**沒有「送出」**就結束（quit 在 40.2 秒），
+    `notes.csv` 也沒有 run08 這一列；照引導程式的判斷（沒有送出 = 沒完成），不計入
+- **逐一核對 run02～run07**：每個檔都有 meta（`--steps` 與順序表相同、`fist=True`、`cross=True`）、送出（send）與結束（quit），送出的詞序列與目標句完全相同，
+  `notes.csv` 都有一列、return code 0 → **都完整跑完**
+
+| run | 句子 | 模式 | 送出的詞序列 | 完成時間（notes.csv） |
+|---|---|---|---|---|
+| 02 | WANT PIZZA | 兩步 | want pizza | 16:59:37 |
+| 03 | WHAT WANT | 一步 | what want | 17:01:14 |
+| 04 | WHAT WANT | 兩步 | what want | 17:02:29 |
+| 05 | WANT COMPUTER | 一步 | want computer | 17:03:00 |
+| 06 | WANT COMPUTER | 兩步 | want computer | 17:04:00 |
+| 07 | MOTHER LIKE PIZZA | 一步 | mother like pizza | 17:05:03 |
+
+- **有效次數 = 6**（登記 20 次）：**一步 3 次**（run03、05、07）、**兩步 3 次**（run02、04、06）；
+  時間範圍 **2026-12-14 約 16:58～17:05:03**（run02 依 notes.csv 的秒數推算約 16:58:08 開始；run08 在 17:05:54 中斷）。全部晚於引導程式登記（16:55:00）
+- **結論不變**：每種模式只有 3 次、各句只有 1 次，**樣本不足、無法判斷**一步與兩步的差異；依原決定，仍不報告最終錯詞數、確認秒數、重比與刪除次數的數字。
+  一步／兩步預設模式的說明（條件 2 無法判斷 → 規則上應維持兩步；demo 用一步是使用者的選擇）也不變
+
+## demo 的 v2-2000 模式改成只顯示前三名（2026-12-20，使用者決定；偏離「v2 webcam 驗證：事先登記」工具清單中「demo.py --model-set v2：2000 詞、前 5 名、按 1～5 確認」那一行）
+
+- `demo.py --model-set v2` 原本顯示前 5 名、按 1～5 確認；改成與 v1 相同：**前三名、選 1/2/3**（手勢本來就只有 1/2/3 根手指）
+- **不影響登記的評估**：v2-2000 的主要結果（3 次中至少 2 次在前 5 名）由 `scripts/v2_verify_eval.py` 從錄影重算，不經過 demo；最終 session 全程不顯示辨識結果
+- 合併 master 時，UI 的前三名卡片改成依 `st.k` 畫（目前都是 3），按鍵說明也照數量列出
+
+## v2-2000 webcam 驗證：最終 session 結果（2026-12-20；`scripts/v2_verify_eval.py`（master `2cb9cfb`）→ `outputs/v2_verify/final_eval/summary.txt`、`clips.csv`、`words.csv`、`wlasl_cv_compare.csv`）
+
+**執行前檢查（只讀，全部符合登記）**：150/150 段 .mp4 與 _ts.npy 齊全、幀數與 log.csv 一致；`final_words.csv` 與 `docs/v2_verify_words.csv` 的正式 50 詞完全相同（含順序），
+**沒有用到備用詞**（沒有 replacements.csv）；`position.csv` 最終 session 前確認（20:04）「椅背離桌緣 60 cm，螢幕往後仰約 110 度，畫面下緣到腰，晚上開天花板燈」；
+`decisions.csv` = all（6 個模型）；log.csv 150 列 camera 全部 1，錄製 12/20 20:05～21:40；rejects.csv 1 段（INFORMATION，沒偵測到手，已重錄）；
+notes 50 詞都錄滿 3 次、沒有 redo。註：前幾筆座位描述有「背對窗戶」，12/20 這筆沒寫；距離、角度、畫面下緣相同
+**執行**：12/20 21:44～22:01，CPU，依登記只跑一次（sha256 檢查通過），伺服器 mediapipe 1.0.1 重抽
+
+- **主要結果（2000 詞裡選）：通過 33/50 = 66.0%（95% Wilson CI 52.2%–77.6%）**；推估 778 個可驗證詞在 webcam 上約 2/3 能通過（約 52%～78%，不做有限母體校正）
+- 次要：
+  - top-1 通過（3 次中 ≥ 2 次第一名）：19/50 = 38.0%（25.9%–51.8%）
+  - 150 次的 top-1 35.3%（以詞 bootstrap 95% CI 24.0%–46.7%）、top-5 67.3%（56.0%–78.0%）
+  - 只在 778 詞裡選（**因選詞方式而偏高**）：通過 38/50 = 76.0%（62.6%–85.7%），top-1 通過 20/50 = 40.0%
+  - val 參考 44 詞：通過 29/44 = 65.9%（51.1%–78.1%）；train 參考 6 詞：4/6 = 66.7%（30.0%–90.3%）→ train 組只有 6 詞，**這個樣本量無法判斷**兩組有沒有差別
+  - 通過與否 vs WLASL 幅度、webcam 幅度（兩種定義）、WLASL 影片數：相關都在 −0.14～+0.06，CI 都跨 0 → 50 個詞**無法判斷**
+- **速度與取景（登記補充的次要檢驗）：「無法判斷」**。logistic 前 5 名命中 ~ 速度 + log(WLASL 影片數)，速度係數 +0.908（勝算比 2.48／SD，1 SD = 1.85 肩寬／秒），
+  依詞分群 bootstrap 95% CI −0.382～+2.977（2,000 次有效、跳過 0 次）→ 包含 0。描述：比 WLASL 快的 12 次命中 9/12 = 75.0%（46.8%–91.1%）、其他 92/138 = 66.7%（58.4%–74.0%）；
+  主手出畫面比例高於中位數（0.116）的 74 次命中 58.1%（46.7%–68.7%）、其他 76.3%（65.6%–84.5%）；手貼邊、偵測率分組的差異更小。150 次、50 詞，CI 都很寬
+- **沒通過的 17 詞**（括號 = 3 次中前 5 名命中次數）：dusk（0）、most（0）、culture（1）、ask（1）、cry（0）、next（1）、russia（1）、motivate（0）、secret（0）、grammar（0）、
+  big（0）、room（1）、promise（0）、come（0）、make（1）、snowman（0）、polar bear（1）。
+  常見的第一名：DUSK→EVENING 3/3、SECRET→PRIVATE 3/3、MOTIVATE→PRAY 3/3、CULTURE→CANDLE 3/3、COME→GYMNASTICS 3/3、ROOM→BOX／DINING ROOM、SNOWMAN→SNOW；
+  其中幾組是意思相近的詞（DUSK／EVENING、SECRET／PRIVATE、SNOWMAN／SNOW、ROOM／DINING ROOM），在 ASL 可能是相同或相近的手勢——**未核對，只描述**
+- **和 WLASL 交叉驗證的同一批 50 詞比較（只描述；`speed_audit/per_word.csv`）**：交叉驗證 top-1 平均 50.0%、top-5 平均 83.3%；webcam 每次 top-1 35.3%、top-5 67.3%（各低約 15 點）。
+  依交叉驗證的 top-5 分級：≥ 80% 的 34 詞中 webcam 通過 24、50–80% 的 14 詞中 9、< 50% 的 2 詞中 0。
+  每詞 webcam top-5 命中率 vs 交叉驗證 top-5：Spearman ρ = 0.15（−0.14～+0.43）→ 這個樣本量**無法判斷** WLASL 上好認的詞在 webcam 上是否也比較好認。
+  交叉驗證依影片分折、不分比劃者，本來就偏高
+- 限制：錄製者 1 人（不會手語、照參考影片模仿）、同一詞連續比 3 次；結果代表「新手照參考影片比」
+
+### v2-2000：沒通過的詞 vs 被認成的詞——資料核對（2026-12-20；**看過結果後的事後分析，只描述**；主要結果 33/50 = 66% 不改）
+
+`scripts/v2_pair_check.py` → `outputs/v2_verify/final_eval/pair_check.csv`、`pair_check.txt`；只用 CPU。使用者要求用資料核對、不用肉眼判斷。
+- 方法：(1) WLASL 裡兩詞之間「來源影片相同（同一個 url）」與「關鍵點完全相同」的樣本，沿用 `vocab_leak_check.py`；
+  (2) 手形／位置／軌跡距離，沿用 speed_audit 第 4 節：參考影片對參考影片（正確詞用 `data/reference_v2` 的參考影片；被認成的詞依同一挑法——val 優先、寬 ≥ 480、偵測率最高——挑一支），
+  與 2,000 個隨機不同詞影片對比較；詞對詞平均距離，與 speed_audit 的 2,000 個隨機詞對比較。百分位 = 隨機配對中比它更近的比例，**越小越像**
+- SNOWMAN 的 webcam 第一名是 SNOW、LATER、SNOW（2/3 次，不是 3 次都同一個詞）；其他 5 對都是 3/3
+
+| 詞對（正確 → 被認成） | WLASL 同一來源影片／關鍵點相同 | 參考影片 手形／位置／軌跡 | 詞對詞 手形／位置／軌跡 | 正確詞自己的影片之間 |
+|---|---|---|---|---|
+| SECRET → PRIVATE | **4 ／ 2** | 26 ／ 2 ／ 1 | **0.4 ／ 0.2 ／ 4** | 0.4 ／ 0.2 ／ 3 |
+| DUSK → EVENING | **1 ／ 1** | 58 ／ 81 ／ 10 | 6 ／ 59 ／ 70 | 1 ／ 14 ／ 92 |
+| MOTIVATE → PRAY | 0 ／ 0 | 0.5 ／ 41 ／ 5 | 19 ／ 2 ／ 0.5 | 9 ／ 2 ／ 0.3 |
+| CULTURE → CANDLE | 0 ／ 0 | 23 ／ 0.5 ／ 1 | 9 ／ 4 ／ 20 | 20 ／ 16 ／ 55 |
+| SNOWMAN → SNOW | 0 ／ 0 | 1 ／ 43 ／ 94 | 0.4 ／ 3 ／ 95 | 0 ／ 0 ／ 83 |
+| COME → GYMNASTICS | 0 ／ 0 | 31 ／ 47 ／ 69 | 9 ／ 11 ／ 62 | 5 ／ 5 ／ 80 |
+
+- **SECRET／PRIVATE**：WLASL 有 4 支來源影片同時被標成兩個詞，其中 2 支關鍵點完全相同；詞對詞的手形、位置、軌跡距離都在隨機詞對最近的 0.2%～4%，
+  和 SECRET 自己的影片之間一樣近 → 資料上這兩個詞在 WLASL 裡**幾乎就是同一個手勢**（同一支影片有兩個標籤），模型分不開是可預期的
+- **DUSK／EVENING**：WLASL 有 1 支來源影片同時被標成兩個詞（關鍵點也相同）；詞對詞手形相近（6 百分位），位置、軌跡不特別像 → 資料上**有重疊**，但不像 SECRET／PRIVATE 那麼一致
+- **MOTIVATE／PRAY、CULTURE／CANDLE**：WLASL 裡沒有共用的影片；但位置與軌跡非常接近（MOTIVATE／PRAY 詞對詞位置 2、軌跡 0.5；CULTURE／CANDLE 參考影片位置 0.5、軌跡 1）→ **動作很相似的不同詞**
+- **SNOWMAN／SNOW**：沒有共用影片；手形與位置接近（詞對詞手形 0.4、位置 3），軌跡不像（95）→ 手形相同、動作不同
+- **COME／GYMNASTICS**：沒有共用影片，三種距離都只是中等（9～62）→ 資料**不支持**「同一個手勢」，失敗的原因從這些特徵看不出來
+- 限制：每詞只有 4～10 支 WLASL 影片；「關鍵點相同」只表示資料集裡有重複標註，不等於 ASL 本身是同一個手勢；只描述，不據此修改主要結果或任何設定
+
+## 資料規則偏離：WLASL 參考影片截圖上傳到雲端工作區（2026-12-20 22:50，照實記錄；2026-12-21 寫）
+
+- **發生了什麼**：Claude（雲端對話）為了檢查參考影片拼接時加上的字幕，把 **1 張 WLASL 參考影片的截圖**（寬 320 像素，**含人臉**）上傳到雲端工作區；
+  發現後立刻刪除，**沒有開啟**
+- **違反的規則**：CLAUDE.md「資料授權：WLASL 為 C-UDA，只限學術用途、只給專案成員；webcam 錄影有人臉。`data/`、`models/`、`outputs/` 永遠不進 git、不上傳到任何外部服務」
+- **之後不再這樣做**：檢查影片或截圖內容一律在伺服器或筆電本機處理，不上傳到任何雲端工作區或外部服務；需要人看的，由組員在本機看
+
