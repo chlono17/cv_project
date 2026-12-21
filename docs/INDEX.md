@@ -8,6 +8,7 @@
 | 文件 | 用途 | 狀態 |
 |---|---|---|
 | [`docs/report_draft.md`](report_draft.md) | **期末報告草稿**：摘要、資料、方法、實驗設計、辨識結果、webcam session B、MS-ASL、限制 | 前半完成（C1）；後半（手勢、一步 vs 兩步、LLM 正式評估、demo）待 C4 |
+| [`docs/report_materials.md`](report_materials.md) | **12/04 之後的新結果整理**（詞彙規模、速度、YOLO 人工真值、v2-2000、v2-MSASL、手勢、lattice）：寫報告後半用 | 2026-12-21 |
 | [`STATUS.md`](../STATUS.md) | 完整進度、所有實驗結果、每個決定的理由與時間；**結論以這份為準** | 持續更新 |
 | [`README.md`](../README.md) | 專題介紹（依 10/16 proposal 改寫）、結果摘要、分工與待辦 | 持續更新 |
 | [`CLAUDE.md`](../CLAUDE.md) | 給 Claude Code 的規則：環境、資料授權、凍結規則、回報方式 | |
