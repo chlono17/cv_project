@@ -3214,3 +3214,36 @@ notes 50 詞都錄滿 3 次、沒有 redo。註：前幾筆座位描述有「背
 - **違反的規則**：CLAUDE.md「資料授權：WLASL 為 C-UDA，只限學術用途、只給專案成員；webcam 錄影有人臉。`data/`、`models/`、`outputs/` 永遠不進 git、不上傳到任何外部服務」
 - **之後不再這樣做**：檢查影片或截圖內容一律在伺服器或筆電本機處理，不上傳到任何雲端工作區或外部服務；需要人看的，由組員在本機看
 
+
+## loss 曲線：事先登記（2026-12-21，使用者要求補畫報告用的 loss 曲線；登記時間以本節的 commit 時間為準，在寫程式、跑任何訓練之前）
+
+**性質：只描述，不用來改任何設定。模型不存檔；凍結的辨識系統（部署模型、前處理、參考影片、決策規則）與 `src/aslcv/` 完全不動。**
+只用 WLASL demo30，不碰 webcam（session B 是最終測試）與 MS-ASL。
+
+### 設定（使用者 2026-12-21 選定）
+
+- 原始規格寫「一般版預訓練、150 epoch」；核對後發現部署（`scripts/train_final.py`）是 100 epoch，150 是「不預訓練」用的設定，
+  且一般版預訓練含留出折的比劃者（不同的詞）。使用者選：**100 epoch + 比劃者獨立預訓練**，與已登記的每折結果同條件
+- 與 `scripts/ablation3d.py` 的 outer 完全相同：a2d、demo30、signer 5 折（`signer_folds(seed=0)`）、10 個增強版本、
+  從 `models/pretrain/strict_a2d_{h256,tf128}e60/demo30_fold<k>.pt` 微調（encoder 學習率 ×0.3、100 epoch；Transformer 學習率 5e-4）、
+  GRU 256 與 Transformer 128、**只跑 seed 0**、5 折都跑
+- 新程式 `scripts/loss_curve.py`：不改 `models.py`，在腳本裡繼承 `TorchModel`、複製 `fit` 迴圈，訓練步驟（亂數消耗順序）不變，
+  只在每個 epoch 結束時多記：
+  - train loss：該 epoch 所有 batch 的平均（含 label smoothing 0.1、增強版本隨機抽、dropout 開著，即訓練實際最小化的量）
+  - 留出折 loss：eval 模式、原版影片（不增強），同樣用 label smoothing 0.1（與 train loss 同定義）；另存不含 smoothing 的交叉熵
+  - 留出折 top-1
+  - 留出折評估在 `torch.no_grad()`、eval 模式，不消耗訓練用的亂數
+- 輸出 `outputs/loss_curve/epochs.csv`（模型、折、epoch、各指標）；圖 `outputs/figures/loss_curve.png`
+  （x = epoch，GRU、Transformer 兩個面板；train loss 實線、留出折 loss 虛線；5 折各一條淡線、平均一條粗線）
+- 伺服器 GPU 0（先看 `nvidia-smi`）、`nice`
+
+### 檢查（不通過就停下回報，不畫圖）
+
+- 最後一個 epoch 的留出折 top-1 對照 `outputs/ablation3d/demo30_a2d.csv`（hidden 256）、`demo30_a2d_tf.csv`（hidden 128）的 seed 0、outer：
+  - GRU 256：66.7、77.9、75.0、85.3、80.6（平均 77.1）
+  - Transformer 128：71.0、72.1、75.0、85.3、86.6（平均 78.0）
+- 通過條件：每折差 ≤ 1.5 點，且 5 折平均差 ≤ 1.0 點（訓練步驟相同，預期完全一致；GPU 非確定性可能造成小差異）
+
+### 不做的事
+
+- 不依 loss 曲線改 epoch 數、學習率或任何設定；不做 early stopping 分析的結論，只描述曲線形狀
