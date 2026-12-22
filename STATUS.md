@@ -3214,3 +3214,21 @@ notes 50 詞都錄滿 3 次、沒有 redo。註：前幾筆座位描述有「背
 - **違反的規則**：CLAUDE.md「資料授權：WLASL 為 C-UDA，只限學術用途、只給專案成員；webcam 錄影有人臉。`data/`、`models/`、`outputs/` 永遠不進 git、不上傳到任何外部服務」
 - **之後不再這樣做**：檢查影片或截圖內容一律在伺服器或筆電本機處理，不上傳到任何雲端工作區或外部服務；需要人看的，由組員在本機看
 
+
+## E5 正式評估：執行機器登記（2026-12-21；登記時間以本節的 commit 時間為準，在正式跑評估集之前；評估集還沒被任何模型跑過）
+
+- **執行機器**：使用者的 **MacBook Air**（`--machine macbook-air`）。理由：demo 實際用筆電的輸出（X8：筆電與伺服器的輸出不完全相同，「E5 在哪一邊跑要在跑之前寫明」）
+- **模型與設定**：定版 S2 設定（2026-12-04）＝ **qwen3.5:4b**、改良 prompt（`make_sentence_v2`，英文 + 繁中）、thinking 關、temperature 0、seed 0、num_ctx 2048；
+  不合 §7.1 規則重試一次，兩次都不合 → 退回詞序列（demo 的行為）。程式 `scripts/e5_run.py`（`a88fa87`），暖機只用 WANT PIZZA（不在評估集裡、不計入）
+- **只跑一次**：`--final` 會先寫 `outputs/e5/STARTED_macbook-air.txt`，檔案已存在就拒絕；中斷也算跑過，要不要重跑由使用者決定並記在這裡
+- **鎖定核對**：跑之前程式自動核對 `docs/llm_eval_set.csv` sha256 = `ca7ce059…`（§7.2 評估集重新鎖定）、`src/aslcv/sentence.py`（換行統一成 LF）= `82ec50d` 的版本；不同就停止
+- **判分**：由**組員**照 9/28 的同一套原則判（`scripts/e5_run.py` 產生的打亂順序評分表 `judge_macbook-air.csv`，只有編號、不給 id 與題型）：
+  **意思 1/0、通順度 1～5、繁中 1/0**，每格寫理由；英文跟期望英文任一版本完全相同 → 意思預填 1。評完用 `scripts/e5_score.py --machine macbook-air` 統計（Wilson 95% 區間、各題型）
+- **伺服器的 dry-run**（只跑 dev 集 `docs/llm_dev_set.csv`、不碰評估集；輸出 `outputs/e5_dryrun/`）只用來確認流程，不算 E5 結果
+- **伺服器 dry-run 結果**（2026-12-21 20:19，`e5_run.py --machine server-dryrun --dry-run` → `outputs/e5_dryrun/`）：鎖定核對通過（評估集 `ca7ce059…`、sentence.py `48a28e2a…`）；
+  dev 20 組全部通過 §7.1、重試 0、退回 0、英文與期望完全相同 19，評分表正常產生 → 流程可用。只跑 dev 集，評估集只做 sha256 核對、沒有送進模型
+  - 照實記錄：原本要讓 Ollama 只用 CPU（`CUDA_VISIBLE_DEVICES=""`），但伺服器的 Ollama 0.34.4 開著 Vulkan 後端，繞過了這個設定，
+    **實際在 GPU 0（RTX 4000）上跑了約 17 秒**（3.2 GiB）；當時 GPU 0 上沒有使用者的程序，沒碰 GPU 1。跑完已卸載模型、關掉 `ollama serve`。
+    之後要讓伺服器 Ollama 只用 CPU，需另外關掉 Vulkan（例如 `OLLAMA_VULKAN=0`，未驗證）
+- 筆電要同步的檔案：伺服器 `outputs/e5_laptop_code/`（`scripts/e5_run.py`、`e5_score.py`、`src/aslcv/sentence.py`、`docs/llm_eval_set.csv`、`llm_dev_set.csv`、`tests/test_e5.py`，
+  取自本分支），sha256 清單 `outputs/e5_laptop_code/outputs/e5_manifest.sha256`
