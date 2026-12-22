@@ -1,6 +1,6 @@
 # 手機錄製網頁：在自己電腦上展示（可交給瀏覽器版 Claude 操作）
 
-2026-12-22。網頁介紹見 [`crowd_summary.md`](crowd_summary.md)。這份說明讓你在**自己的電腦**跑網頁，再讓對話式 Claude（Claude in Chrome 等瀏覽器工具）幫你操作與截圖。
+2026-12-22（2026-12-23 補實測紀錄，見第五段）。網頁介紹見 [`crowd_summary.md`](crowd_summary.md)。這份說明讓你在**自己的電腦**跑網頁，再讓對話式 Claude（Claude in Chrome 等瀏覽器工具）幫你操作與截圖。
 
 ## 先知道
 
@@ -61,3 +61,29 @@ python scripts/crowd_review.py list --state approved
 | 「影片太長」 | 每段最長 20 秒，一段只比一個詞 |
 | 分析很慢 | 電腦沒有顯示卡加速時會慢（2 秒影片可能要 1 分鐘左右），等它跑完 |
 | 結束 | 回到跑伺服器的終端機按 Ctrl+C；示範資料在 `data/crowd/`，不需要可以整個刪掉 |
+
+## 五、實測紀錄（2026-12-23，Windows 桌機＋Claude in Chrome）
+
+使用者要求「讓 Claude 自己操作全部流程」，在使用者的 Windows 桌機實際跑了一次。結論：**網頁、伺服器、上傳、瀏覽器端分析、錯誤提示整條流程都能跑通，而且不需要人手選檔**；但這次用的是沒有手的合成影片，所以結果是 ✗，伺服器沒有收到任何資料。
+
+| 步驟 | 誰做 | 結果 |
+|---|---|---|
+| 下載程式、啟動伺服器 | 使用者雙擊 `scripts/start_crowd_demo.bat`（見下方說明） | 伺服器在 127.0.0.1:8765 正常回應，模型檔能下載 |
+| 開網頁、填代號 demo01、勾同意、選 WANT | Claude（Claude in Chrome） | 狀態框「準備好了：選詞 → 按「錄影並上傳」。」 |
+| 選檔上傳 | Claude（擴充功能的 `file_upload` 直接把檔案放進 `<input type=file>`，**不會開作業系統的選檔視窗**） | 成功 |
+| 分析 | 瀏覽器（MediaPipe） | 狀態框「分析中… 30/90 幀（影片不會上傳）」 |
+| 結果 | — | 狀態框原文「✗ 只有 0% 的幀看到手，請讓雙手留在畫面內重錄」 |
+| 人工審核（第三段） | 未做 | 沒有被收下的資料可審 |
+
+測試影片：Claude 自己產生的 3 秒合成影片（藍底上兩個膚色方塊左右移動，沒有任何人），依第一段的規定**沒有**用 WLASL、MS-ASL 或別人的影片。0% 是預期結果：MediaPipe 本來就不會把方塊當成手。要看到「✓ 已收到」，仍需要使用者自己錄的真實影片。
+
+### 這次發現、與上面說明不同的地方
+
+1. **選檔可以不靠人**：第一段說「選檔這一步要你自己選」，那是指點按鈕會開系統視窗的情況。Claude in Chrome 的 `file_upload` 可以直接把檔案放進上傳欄位（單次上限 3.8 MB），所以第二段 prompt 的第 4 步可以改成由 Claude 上傳。代價是影片要先附加到 Claude 對話（會上傳到 Anthropic），有人臉的影片要先想清楚
+2. **網址要用 `localhost`**：`file_upload` 不接受 IP 位址當網址來源，用 `http://127.0.0.1:8765/?t=demo` 會被拒；改開 **`http://localhost:8765/?t=demo`** 就可以，連到的是同一個伺服器
+3. **終端機仍要人做**：Claude 的電腦操作對終端機（PowerShell、Anaconda Prompt、cmd）只能點、不能打字，所以啟動伺服器與第三段的 `crowd_review.py` 不能由 Claude 代打。改成給一個雙擊就能啟動的 `scripts/start_crowd_demo.bat`
+4. **權限確認要人按**：Chrome 擴充功能第一次操作網站、勾選同意這類動作，都需要使用者在對話或擴充功能裡明確允許
+
+### `scripts/start_crowd_demo.bat`（Windows）
+
+在專案資料夾雙擊即可：優先用 `%USERPROFILE%\anaconda3\python.exe`，找不到才用 PATH 上的 `python`；缺 numpy／pandas／scikit-learn 才安裝；再用通行碼 `demo` 啟動 `crowd_server.py`。黑色視窗不要關，結束按 Ctrl+C。
