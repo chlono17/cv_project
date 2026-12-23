@@ -31,7 +31,7 @@ STATIC = {  # 只提供這幾個檔案
 }
 
 
-def make_handler(token, data_root, words):
+def make_handler(token, data_root, words, extra=(), extra_root=None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "crowd/0"
 
@@ -55,7 +55,7 @@ def make_handler(token, data_root, words):
             if path == "/api/words":
                 if not self._authorized():
                     return self._send(HTTPStatus.FORBIDDEN, {"error": "通行碼錯誤"})
-                return self._send(HTTPStatus.OK, {"words": words})
+                return self._send(HTTPStatus.OK, {"words": list(words) + list(extra)})
             if path in STATIC:
                 f, ctype = STATIC[path]
                 if f.exists():
@@ -75,10 +75,11 @@ def make_handler(token, data_root, words):
                 return self._send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "資料大小不合理"})
             try:
                 obj = json.loads(self.rfile.read(n).decode("utf-8"))
-                kp, meta = parse_upload(obj, words)
+                kp, meta = parse_upload(obj, list(words) + list(extra))
             except (UploadError, ValueError) as e:
                 return self._send(HTTPStatus.BAD_REQUEST, {"error": str(e)})
-            cid = save_upload(data_root, kp, meta)
+            # 彩蛋詞（不在 30 詞表）另外存，不進訓練池 data/crowd/
+            cid = save_upload(extra_root if meta["word"] in extra else data_root, kp, meta)
             self.log_message("saved %s", cid)
             self._send(HTTPStatus.OK, {"id": cid, "frames": meta["frames"], "hand_rate": meta["hand_rate"]})
 
@@ -91,12 +92,19 @@ def main():
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--token", default=os.environ.get("CROWD_TOKEN"))
     ap.add_argument("--data", default=str(ROOT / "data/crowd"))
+    ap.add_argument("--extra-words", default="",
+                    help="臨時多加的詞（逗號分隔，例如彩蛋用）；這些詞存到 --extra-data，不進訓練池")
+    ap.add_argument("--extra-data", default=str(ROOT / "data/crowd_extra"))
     a = ap.parse_args()
+    extra = [w.strip().lower() for w in a.extra_words.split(",") if w.strip()]
+    extra = [w for w in extra if w not in DEMO30]
     token = a.token or secrets.token_urlsafe(9)
-    srv = ThreadingHTTPServer((a.host, a.port), make_handler(token, a.data, list(DEMO30)))
+    srv = ThreadingHTTPServer((a.host, a.port), make_handler(token, a.data, list(DEMO30), extra, a.extra_data))
     shown = a.host if a.host not in ("0.0.0.0", "") else "<伺服器 IP>"
     print(f"錄製網頁：http://{shown}:{a.port}/?t={token}")
     print(f"資料存到 {a.data}/pending/；Ctrl+C 結束")
+    if extra:
+        print(f"彩蛋詞 {', '.join(extra)} 存到 {a.extra_data}/pending/（不進訓練池）")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

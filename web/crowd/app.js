@@ -1,5 +1,7 @@
 // 手機錄製試辦版：錄好的影片在瀏覽器裡用 MediaPipe 抽關鍵點，只上傳座標（格式與 src/aslcv/keypoints.py 相同）。
-// 用 <input capture> 叫出手機相機錄影，不需要 getUserMedia，所以伺服器不必是 HTTPS。
+// 用 <input type=file> 錄影或選影片，不需要 getUserMedia，所以伺服器不必是 HTTPS。
+// iPhone：網頁先載入模型再開相機，會因記憶體不足被 Safari 重新載入（issue #49），
+// 所以模型改成選好影片後才載入、分析完就關掉；也不用 capture，讓使用者可以從照片圖庫選。
 import { FilesetResolver, HandLandmarker, PoseLandmarker }
   from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
@@ -31,18 +33,29 @@ async function makeLandmarkers() {
   try { [hand, pose] = await make("GPU"); } catch { [hand, pose] = await make("CPU"); }
 }
 
+function withTimeout(p, ms, msg) {
+  let id;
+  return Promise.race([p, new Promise((_, bad) => { id = setTimeout(() => bad(new Error(msg)), ms); })])
+    .finally(() => clearTimeout(id));
+}
+
 function seek(video, t) {
-  return new Promise((resolve) => {
+  return withTimeout(new Promise((resolve) => {
     video.addEventListener("seeked", resolve, { once: true });
     video.currentTime = t;
-  });
+  }), 5000, "影片跳幀卡住（5 秒），請重試或改用電腦上傳");
 }
 
 async function extract(file) {
   const video = document.createElement("video");
   video.muted = true; video.playsInline = true; video.preload = "auto";
+  // iOS Safari 對沒放進頁面的 video 常常不載入，所以放進頁面但看不到
+  video.style.cssText = "position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
+  document.body.appendChild(video);
   video.src = URL.createObjectURL(file);
-  await new Promise((ok, bad) => { video.onloadeddata = ok; video.onerror = () => bad(new Error("無法讀取影片")); });
+  video.load();
+  await withTimeout(new Promise((ok, bad) => { video.onloadeddata = ok; video.onerror = () => bad(new Error("無法讀取影片")); }),
+    15000, "讀不到影片（15 秒），請改用相機 App 錄好再從照片圖庫選");
   if (!isFinite(video.duration) || video.duration > MAX_SECONDS) throw new Error(`影片太長（上限 ${MAX_SECONDS} 秒），一段只比一個詞`);
   const n = Math.floor(video.duration * FPS);
   const hands = [], scores = [], poses = [];
@@ -65,6 +78,7 @@ async function extract(file) {
     if (i % 10 === 0) status(`分析中… ${i}/${n} 幀（影片不會上傳）`);
   }
   URL.revokeObjectURL(video.src);
+  video.remove();
   const handRate = hands.filter((h) => h[0][0][0] !== null || h[1][0][0] !== null).length / Math.max(n, 1);
   return { hands, hand_score: scores, pose: poses, fps: FPS, size: [video.videoWidth, video.videoHeight], handRate, n };
 }
@@ -78,6 +92,10 @@ async function onFile() {
   if (!/^[A-Za-z0-9_-]{1,32}$/.test(code)) return status("代號只能用英數字、底線、減號", "bad");
   $("pick").style.pointerEvents = "none";
   try {
+    if (!hand) {
+      status("載入辨識模型中（約 10～30 秒）…");
+      await makeLandmarkers();
+    }
     const r = await extract(file);
     if (r.handRate < 0.2) throw new Error(`只有 ${Math.round(r.handRate * 100)}% 的幀看到手，請讓雙手留在畫面內重錄`);
     status("上傳關鍵點中…");
@@ -93,6 +111,9 @@ async function onFile() {
   } catch (e) {
     status(`✗ ${e.message}`, "bad");
   } finally {
+    // 分析完就關掉模型釋放記憶體，下次開相機才不會讓 Safari 重新載入網頁
+    try { hand && hand.close(); pose && pose.close(); } catch {}
+    hand = pose = null;
     $("pick").style.pointerEvents = "";
   }
 }
@@ -105,10 +126,8 @@ async function main() {
   remember("crowd_word", $("word"));
   const show = () => { $("wordBig").textContent = $("word").value.toUpperCase(); };
   $("word").addEventListener("change", show); show();
-  status("載入辨識模型中（第一次約需 10～30 秒）…");
-  await makeLandmarkers();
   $("file").addEventListener("change", onFile);
-  status("準備好了：選詞 → 按「錄影並上傳」。");
+  status("準備好了：選詞 → 按「錄影或選影片並上傳」（選好影片後才會載入辨識模型）。");
 }
 
 main().catch((e) => status(`✗ ${e.message}`, "bad"));

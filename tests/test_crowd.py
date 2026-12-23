@@ -118,6 +118,31 @@ def test_server_end_to_end():
             srv.shutdown(); srv.server_close()
 
 
+def test_server_extra_words():
+    """彩蛋詞：網頁看得到、上傳收得下，但存到另一個資料夾，不進訓練池。"""
+    import crowd_server
+    with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as ex:
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), crowd_server.make_handler("tok", d, WORDS, ["doctor"], ex))
+        srv.RequestHandlerClass.log_message = lambda *a: None
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+        def call(path, body=None):
+            req = urllib.request.Request(base + path, data=None if body is None else json.dumps(body).encode(),
+                                         headers={"X-Crowd-Token": "tok", "Content-Type": "application/json"})
+            with urllib.request.urlopen(req) as r:
+                return r.status, r.read()
+
+        try:
+            assert json.loads(call("/api/words")[1])["words"] == WORDS + ["doctor"]
+            assert call("/api/upload", sample(word="doctor"))[0] == 200
+            assert call("/api/upload", sample())[0] == 200
+            assert len(list_clips(d)) == 1 and len(list_clips(ex)) == 1
+            assert list_clips(ex)[0]["word"] == "doctor" and list_clips(d)[0]["word"] != "doctor"
+        finally:
+            srv.shutdown(); srv.server_close()
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
