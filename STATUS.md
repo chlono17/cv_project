@@ -2579,6 +2579,46 @@ Hand Keypoints 資料集在 `/home/chuyi/datasets/hand-keypoints/`（都不進 g
 - 解讀（照登記）：v2 在 MS-ASL test 上較高，**可能只是熟悉了 MS-ASL 的影片風格**；換到 webcam 等其他環境是否也較好，要等 v2 webcam 驗證。
   報告與簡報中 v1 的結果不改，v2 另立一頁並註明以上限制；demo 繼續用 v1
 
+## v2-MSASL demo 切換：事先登記（2026-12-24，使用者要求；登記時間以本節的 commit 時間為準，在錄製與看任何 session C 結果之前）
+
+**問題**：12/24 的 demo 要不要從 v1 改用 v2-MSASL（30 詞，WLASL＋MS-ASL train）。用途**只限這個決定**。
+背景：v2-MSASL 在 session A 上 top-1 78.0% → 84.7%（+6.7 點，以詞 bootstrap 95% 區間 [+2.0, +11.3]；PR #41，登記時尚未合併）。
+session A 參與過 v1 的設定決定，所以用全新的錄影再確認一次。v1 的凍結系統（模型檔、參考影片、決策規則、session B）與 v1 已報告的數字都不改。
+
+### 資料：session C（尚未錄）
+- 錄製者 chuyi（也是 demo 比劃的人）；DEMO30 30 詞 × 3 次 = 90 段，全部新錄；筆電內建鏡頭，`scripts/webcam_record.py`，不加 `--show-pred`（錄的時候看不到預測）
+- **資料夾名稱用 `sessionC2`**（`--session C2`）：`data/webcam/chuyi/sessionC/` 在筆電與伺服器上都已經有 2026-09-29 錄的 3 段（candy_1、deaf_1、who_1）與一份 5 輪的 `order.csv`。
+  用 `--session C` 續錄會沿用舊順序、跳過這 3 段，舊片會混進「全新 90 段」。舊資料夾不刪、不改、不使用；本節說的 session C 都是指 `sessionC2`
+- 不使用 session A、session B 做這次判定
+- 收齊的條件：`log.csv` 有 30 詞 × 3 次共 90 段（同一段重錄時以最後一列為準）、90 支 `.mp4` 都在而且沒有多餘的、錄製時間都晚於本登記、連續兩次檢查檔案大小不變
+- 不因為結果重錄或刪段；錄製工具當場擋下的（短於 1 秒、偵測到手 < 20%）照原本流程重錄。收齊後不再排除任何片段
+
+### 評估（只跑一次）
+- 關鍵點：伺服器 mediapipe 1.0.1 從 `.mp4` 重抽；特徵與前處理用各模型檔內存的 cfg、mu、sd——與 session A 的比較完全相同
+- v1：`models/final/` GRU（`29da7170…`）＋ Transformer（`328dba68…`）機率平均
+- v2-MSASL：`models/v2/msasl/gru_h256_s0_v2.pt`（`1d26e8d0…`）＋ `transformer_h128_s0_v2.pt`（`f81d31ff…`）機率平均；跑之前四個檔都核對 sha256
+- 指標：90 段的 top-1；差 = v2 − v1（百分點，同一段配對）。95% 區間用與 session A 比較相同的**以詞為單位的配對 bootstrap**：30 個詞有放回抽 30 個、帶著各詞的 3 段，2,000 次、百分位法、種子 0
+- top-3、逐詞次數、配對表只描述，不參與判定
+- 開始預測前上鎖（`outputs/v2msasl_demo_switch/DONE`），之後不論結果都不重跑
+
+### 決定規則（看結果之前寫死）
+- **demo 改用 v2-MSASL**：兩個條件都成立
+  1. top-1 差的 95% 區間**下界 > −5 點**（剛好 −5 不算）
+  2. **筆電自我檢查通過**：`scripts/msasl_selfcheck.py` 在筆電的 `~/cv_project` 上執行，sha256 相符、模型載得起來、同一段假輸入的結果與伺服器相符
+- 其他情況（包含 2026-12-24 13:00 前沒收齊、評估出錯、自我檢查失敗）→ **留 v1**
+- 條件 1 成立只代表「沒有變差超過 5 點」，不等於「v2 比較好」
+
+### 限制（報告要寫）
+- **只有 1 位錄製者**，而且就是 session A 與 demo 的同一個人（不會手語、照參考影片模仿）：不能說明換人的效果；bootstrap 只反映「換一組詞」，不包含換人的變異
+- 每詞只有 3 段，逐詞的差異這個樣本量無法判斷
+- LLM 的評估（E5、lattice）用的是 v1 的候選；換成 v2-MSASL 之後的造句表現**沒有評估過**
+- 自動切段、手勢與筆電即時關鍵點沒有用 v2-MSASL 另外評估；這次的關鍵點是伺服器重抽的
+
+### 執行
+- `scripts/v2msasl_demo_switch.py --watch`：每 2 分鐘檢查，收齊就評估一次並套用條件 1；2026-12-24 13:00 前沒收齊就結束。只用 CPU（`CUDA_VISIBLE_DEVICES=""`）、`nice -n 19`
+- 輸出 `outputs/v2msasl_demo_switch/`（不進 git）：逐段、逐詞、`summary.txt`、`STATUS_draft.md`（草稿，看過才寫回本節）
+- demo 的切換用 `--model-set msasl`；**不加參數時仍是 v1**，兩種結果都不改預設
+
 ## LLM 從前三名造句：事先登記（2026-12-17；登記時間以本節的 commit 時間為準，在建任何 lattice、跑任何模型之前）
 
 README §7.2 原本的 top-3 模式（LLM 從每個位置的前三名挑詞）一直沒做（見「LLM：凍結後的變更計畫」）。這條線把它做出來：
