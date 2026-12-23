@@ -46,7 +46,10 @@
 
 ## 三、展示「人工審核」（你自己在終端機做，選做）
 
-另開一個終端機，在專案資料夾：
+**Windows 最簡單**：雙擊 `scripts/review_crowd_windows.bat`（展示包裡叫 `review_windows.bat`，同一個工具）。它會列出待審片段 → 你輸入 id → 畫出骨架 GIF 並打開 →
+輸入 `a` 核准、`r` 退回（要填代號，退回再填原因），或直接按 Enter 先不決定。缺 matplotlib、pillow 會自動安裝。
+
+其他系統，或想自己打指令：另開一個終端機，在專案資料夾：
 
 ```
 python scripts/crowd_review.py list
@@ -90,4 +93,4 @@ python scripts/crowd_review.py list --state approved
 
 ### `scripts/start_crowd_demo.bat`（Windows）
 
-在專案資料夾雙擊即可：優先用 `%USERPROFILE%\anaconda3\python.exe`，找不到才用 PATH 上的 `python`；缺 numpy／pandas／scikit-learn 才安裝；再用通行碼 `demo` 啟動 `crowd_server.py`。黑色視窗不要關，結束按 Ctrl+C。
+在專案資料夾雙擊即可：優先用 `%USERPROFILE%\anaconda3\python.exe`，找不到才用 PATH 上的 `python`；缺 numpy／pandas／scikit-learn／matplotlib／pillow 才安裝（matplotlib、pillow 是第三段 `render` 畫 GIF 要用的）；再用通行碼 `demo` 啟動 `crowd_server.py`。黑色視窗不要關，結束按 Ctrl+C。
