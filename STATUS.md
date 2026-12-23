@@ -3232,3 +3232,39 @@ notes 50 詞都錄滿 3 次、沒有 redo。註：前幾筆座位描述有「背
     之後要讓伺服器 Ollama 只用 CPU，需另外關掉 Vulkan（例如 `OLLAMA_VULKAN=0`，未驗證）
 - 筆電要同步的檔案：伺服器 `outputs/e5_laptop_code/`（`scripts/e5_run.py`、`e5_score.py`、`src/aslcv/sentence.py`、`docs/llm_eval_set.csv`、`llm_dev_set.csv`、`tests/test_e5.py`，
   取自本分支），sha256 清單 `outputs/e5_laptop_code/outputs/e5_manifest.sha256`
+
+## v2-MSASL 在 webcam session A 上與 v1 比較：事先登記（2026-12-23，使用者要求；登記時間以本節的 commit 時間為準，在用 v2-MSASL 預測任何 webcam 片段之前）
+
+**問題**：加入 MS-ASL 訓練資料後（v2-MSASL），原本 30 個詞在使用者 webcam 上是變好、變差還是差不多。
+v2-MSASL 從來沒在 webcam 上測過（它的登記寫「交給 v2 webcam 驗證」，但實際做的 v2 webcam 驗證是 v2-2000，見「命名對照」）。
+**性質：只評估。** 不改任何模型、不重新訓練；v1（`models/final`，凍結）、`data/`、`src/aslcv/` 都不動；demo 繼續用 v1。
+
+### 資料
+- **webcam session A**（chuyi、150 段＝30 詞 × 5 段）：依「Webcam 評估的決策規則」它是驗證資料，可以分析
+- 關鍵點：與 v1 主要結果相同的來源＝伺服器 mediapipe 1.0.1 從 .mp4 重抽的快取 `data/webcam_reextract/chuyi/sessionA/*.npz`（150 個都已存在；只讀，不重抽、不寫入 data/）
+- **不用 session B**：它是 v1 的最終測試，依 v2-MSASL 登記不用來評估 v2
+
+### 比較
+- v1：`models/final/gru_demo30_a2d.pt`（`29da7170…`）＋ `transformer_demo30_a2d.pt`（`328dba68…`），機率平均；跑之前核對 sha256
+- v2-MSASL：依 `outputs/v2_msasl/selection.json` 選定的模型＝`models/v2/msasl/gru_h256_s0_v2.pt`（`1d26e8d0…`）＋ `transformer_h128_s0_v2.pt`（`f81d31ff…`），機率平均（seed 0，與 MS-ASL test 評估相同）
+- 同樣 150 段、同樣前處理（各模型檔內存的 cfg、mu、sd；兩者 cfg 相同），只換模型；兩個都**只跑一次**（`outputs/v2msasl_webcam/DONE` 存在就拒絕重跑）
+- v1 的重現檢查：v1 在本次的 top-1／top-3 應等於 STATUS「session A 最終報告」的機率平均 78.0%／96.7%（同一份快取、同一模型）；不同就停下回報
+
+### 指標與判定（在看結果之前寫死）
+- 指標：top-1、top-3（機率平均）
+- 配對比較：以「段」配對，差 = v2 − v1（百分點）；95% 信賴區間用**以詞為單位的 bootstrap**：30 個詞有放回抽 30 個，帶著各詞的 5 段，2,000 次，百分位法，亂數種子 0
+- **判定（只看 top-1 差的區間）**，依下列順序取第一個成立的（使用者給的四個條件有重疊，例如區間 [−4, −1] 同時符合「下界 > −5」與「上界 < 0」；登記時定下先判變好、再判變差）：
+  1. 下界 > 0 →「變好」
+  2. 上界 < 0 →「變差」
+  3. 下界 > −5 →「沒有明顯變差（可接受）」
+  4. 其他 →「無法判斷」（區間太寬時寫「這個樣本量無法判斷」）
+- top-3 差與區間只描述，不判定
+- 另外只描述：每個詞 v1 vs v2 的 top-1 正確次數（各 5 段），列出變好、變差的詞；配對表（v2 對 v1 錯、v1 對 v2 錯的段數）
+
+### 限制（報告要寫）
+- session A 曾用來決定 v1 的部分設定（決策規則 1～3、WHAT 重錄的備案），對 v1 稍微有利
+- 只有 1 位錄製者（不會手語、照參考影片模仿）、每詞 5 段；以詞 bootstrap 的區間不包含「換一個人」的變異
+
+### 執行
+- 新程式 `scripts/v2msasl_webcam.py`（重用 `webcam_eval.py` 的 `load_model`、`softmax`）；只用 CPU（`CUDA_VISIBLE_DEVICES=""`）、`nice -n 19`
+- 輸出 `outputs/v2msasl_webcam/`（逐段 `clips.csv`、逐詞 `words.csv`、`summary.txt`；不進 git）；結果寫回本節
