@@ -179,11 +179,20 @@
 資料規則事件：依 STATUS.md 的記錄照實寫（例如 Claude 把資料檔複製到雲端讀取後刪除）。
 另有一筆 **12/20 22:50 的事件**（Claude 為了檢查字幕，把 1 張 WLASL 參考影片截圖上傳到雲端工作區後立刻刪除、未開啟），**還沒寫進 STATUS.md**，要補記。
 
-## 6. 建議的圖（資料都在伺服器 `outputs/`，要畫成統計圖，不放影片畫面）
+## 6. 報告用的圖（`docs/figures/`；程式 `scripts/make_report_figures.py`，只讀伺服器 `outputs/` 已有的結果、不重新訓練）
 
-1. 詞彙規模曲線：詞數 vs top-1／5／10（2.1 的表）
-2. 每詞影片數 vs 準確率（2.2）
-3. MediaPipe vs YOLO 對人工真值的偵測率，四類分開（2.5 的表）
-4. 合成模糊強度 vs 偵測率，兩條線（2.5）
-5. v2-2000：webcam vs WLASL 交叉驗證，同 50 詞的命中率（2.7）
-6. lattice：對照組詞@1 vs 各模型詞@3（2.10）
+只有統計圖，沒有影片畫面、關鍵點動畫或人臉。每張圖下方都有一行說明與 STATUS.md 出處。重畫：
+`CUDA_VISIBLE_DEVICES="" nice -n 19 ~/.conda/envs/aslcv/bin/python scripts/make_report_figures.py`（伺服器上，約 10 秒）
+
+| 檔名 | 內容 | 重點 | 出處（STATUS.md） |
+|---|---|---|---|
+| `fig1_vocab_scale.png` | 詞數 100／300／1000／2000 vs top-1／5／10（3 seed 範圍為誤差線） | 第一名 68% → 33%，但 2000 詞時 top-10 仍有 75% | v2-A 結果 |
+| `fig2_videos_per_word.png` | 每詞影片數分組 vs 準確率（官方 test、交叉驗證），附每組詞數 | 影片越多越好認；3–4 支的詞 top-1 只有約 20% | v2-A 結果；速度稽核：交叉驗證與判定結果 |
+| `fig3_learning_curve.png` | X10：訓練影片比例 vs top-1（demo30、all100） | 到 100% 還在上升（demo30 79.8%、all100 72.7%） | X10 結果 |
+| `fig4_gt_detection.png` | MediaPipe vs YOLO26n 對人工真值的偵測率，四類分開，Wilson 區間 | 全部 68% vs 19%；正常幀 MediaPipe 97% | v2-B 人工標註：真值版結果 |
+| `fig5_blur.png` | 合成動作模糊核長 vs 偵測率（兩條線） | MediaPipe 92% → 41%；YOLO 從 27% 開始就低 | v2-B 結果（指標 2） |
+| `fig6_speed.png` | 速度五等分 vs 交叉驗證 top-1；快幀 vs 其他幀的 MediaPipe 偵測率 | 快的詞沒有比較難認（30%→38%，判定不支持）；但快幀偵測率 63% vs 96% | 速度稽核：交叉驗證與判定結果；便宜部分的結果（3c） |
+| `fig7_v2_2000.png` | v2-2000：同 50 詞 WLASL 交叉驗證 vs webcam 的 top-1／top-5；依 WLASL 難度分組的 webcam 通過數 | webcam 低約 15 點；通過 33/50 = 66% | v2-2000 webcam 驗證：最終 session 結果 |
+| `fig8_lattice.png` | lattice：對照組詞@1 vs 各模型詞@3（dev、測試集） | qwen3.8:27b 比對照組多 17（dev）～19（測試）點 | lattice dev 執行紀錄；lattice 測試集結果 |
+
+注意：fig2、fig7 的交叉驗證依影片分折、不分比劃者，會偏高；fig8 的 120b 是看完 dev 才加的參考、不能被選，意思@3 沒有畫（測試集還在等組員判分）。

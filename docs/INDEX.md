@@ -39,7 +39,10 @@
 | [`llm_dev_judge_en.csv`](llm_dev_judge_en.csv)、[`llm_dev_judge_zh.csv`](llm_dev_judge_zh.csv) | dev 集的英文／繁中判分 | |
 | [`llm_air_judge.csv`](llm_air_judge.csv) | 筆電 qwen3.5:4b 輸出的判分表（S1，2026-12-04 填完） | |
 | [`llm_eval_set.csv`](llm_eval_set.csv) | §7.2 正式評估集（30 組），以 sha256 鎖定 | **正式評估前任何模型都不可跑** |
+| [`crowd_summary.md`](crowd_summary.md) | **補充資料蒐集辦法（手機錄製網頁）**：流程、截圖、隱私設計、驗證到哪裡、限制；給報告與簡報引用 | 2026-12-22 |
+| [`crowd_browser_demo.md`](crowd_browser_demo.md) | 在自己電腦上展示手機錄製網頁，含可直接貼給瀏覽器版 Claude 的 prompt | 2026-12-22 |
 | [`crowd_guide.md`](crowd_guide.md) | 手機錄製試辦版的操作說明（開伺服器、錄製、審核、訓練候選模型） | 報告之外的試辦；規則見 STATUS.md「手機錄製試辦版：事先登記」 |
+| [`crowd_package_readme.md`](crowd_package_readme.md) | 給組員的錄製網頁最小可執行包（`asl_crowd_demo.zip`）的 README：使用規則、啟動、手機錄製、上傳流程、審核 | 2026-12-23；包的內容與重新打包注意事項見文件開頭 |
 | [`llm_eval_sequences.csv`](llm_eval_sequences.csv) | 早期的評估詞序列（5 句 demo） | 舊檔，正式評估用 `llm_eval_set.csv` |
 
 ## 還沒合併進 master 的分支（2026-12-04）
