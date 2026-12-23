@@ -2463,6 +2463,21 @@ Hand Keypoints 資料集在 `/home/chuyi/datasets/hand-keypoints/`（都不進 g
 - `scripts/crowd_review.py`：list／render／approve／reject；`scripts/crowd_train.py`：候選模型與保留者比較
 - 測試：`python tests/test_crowd.py`（上傳檢查、存檔審核流程、本機伺服器端到端）
 
+### 偏離登記：彩蛋詞（2026-12-24 06:00，使用者要求）
+- 登記寫「詞要在 30 詞表裡」。報告要錄一段手機上傳的彩蛋，使用者想用 30 詞以外的詞，所以 `crowd_server.py` 加了 `--extra-words`（逗號分隔）
+- 彩蛋詞的上傳**另存到 `data/crowd_extra/`**，不進 `data/crowd/` 訓練池，`crowd_train.py` 讀不到；不用於訓練、評估或任何決策
+- 不加 `--extra-words` 時行為與登記相同；測試 `test_server_extra_words`
+
+### 彩蛋模型 easter67：事先登記（2026-12-24 06:35，使用者要求；在任何 67 的訓練之前 commit）
+- **目的**：示範「手機收新詞 → 審核 → 重訓 → demo 認得 → LLM 造句」整條流程可以走通；**不是**辨識率的證據，不進報告的任何數字
+- **資料**：WLASL DEMO30（與 `train_final.py` 相同，排除參考影片）＋ `data/crowd_extra/` 裡**已核准**的 67 片段（目前都是使用者自己錄的）；30 詞的手機片段若有核准也一併加入（`crowd_train.py` 原本行為）
+- **訓練**：`crowd_train.py --extra-words 67 --tag easter67`，GRU、Transformer 各一個，設定與 `train_final.py` 相同（a2d、一般版預訓練、10 個增強、seed 0、100 epoch），新詞是第 31 類；存到 `models/crowd/easter67/`
+- **不動的東西**：`models/final/`（v1）、參考影片、決策規則、session B、MS-ASL；`sentence.py` 與 §7.2 評估集不改（67 在 `demo.py` 送 LLM 前換成字母代號 meme（sixseven 會被拆成 six seven；xqz 沒意思，連續比時 Groq 換成第二名；07:20 實測 meme 兩種模式都保留）、造完句換回，因為檢查程式只認英文字母）
+- **怎麼用**：demo 預設仍是 v1；只有彩蛋那段用 `demo.py --model models/crowd/easter67/gru_demo30_a2d_crowd.pt models/crowd/easter67/transformer_demo30_a2d_crowd.pt`，影片要標示「彩蛋模型」
+- **不做的判斷**：67 只有 1 位比劃者、段數少，不評估 67 的準確率，也不宣稱彩蛋模型在 30 詞上比 v1 好或差
+- 07:30 補（重訓前記錄）：手機錄的 7 段在重播時全部認成 67，但筆電鏡頭現場常認不出 → 使用者決定用筆電鏡頭補錄。補錄方式：`demo.py --save-segments` 存下現場段落（只有關鍵點），`scripts/seg_to_crowd.py --word 67 --contributor angi_cam` 用同一個 `parse_upload` 檢查後轉進 `data/crowd_extra/pending/`，審核後與手機片段一起用 `crowd_train.py --extra-words 67 --tag easter67` 重訓（覆蓋舊的彩蛋模型；v1 不動）
+- 06:50 補：`--lattice`（連續比）也套用同一個代號：排進 lattice 時 67 → xqz，候選、選定的句子、退回逐詞確認的佇列在畫面上換回 67；`lattice.py` 與 `sentence.py` 都不改
+
 ## MS-ASL 資料擴充（30 詞）：事先登記（= v2-MSASL）（2026-12-17 撰寫，使用者確認；登記時間以「正式登記」這次 commit 的時間為準，在下載 train／val 影片與任何訓練之前）
 
 （草稿已於 PR #14 合併；以下「訓練與選模型」「結果的解讀」兩段為使用者確認後的正式版，取代草稿的候選設定。chuYi 有意見可在第一次訓練前修改，修改要補記時間與原因）

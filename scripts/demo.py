@@ -53,6 +53,7 @@ LLM 只造句（src/aslcv/sentence.py，README §7.1 規則）；Ollama 連不�
       不加 --lattice 時，畫面、按鍵、手勢、--log 事件都跟原本一樣。
 """
 import argparse
+import re
 import csv
 import os
 import sys
@@ -70,7 +71,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from aslcv import lattice as LAT  # noqa: E402
 from aslcv.gesture import ControlState, finger_states, to_px  # noqa: E402
 from aslcv.gesture import CROSS, FIST, ONE, PRAYER, THREE, THUMB, TWO, WAVE, GestureTracker  # noqa: E402
-from aslcv.live import LiveCapture, Segment, draw_preview  # noqa: E402
+from aslcv.live import LiveCapture, Segment, draw_preview, draw_skeleton_view  # noqa: E402
 from aslcv.llm_backend import Backend, add_args as add_llm_args, from_args as llm_from_args  # noqa: E402
 from aslcv.segment import AutoSegmenter, is_active  # noqa: E402
 from aslcv.preprocess import preprocess  # noqa: E402
@@ -234,9 +235,12 @@ class DemoState:
 
 
 def load_models(path=None):
-    """不指定 path：凍結點的 GRU + Transformer（先檢查 sha256）；指定：只用那一個模型。"""
+    """不指定 path：凍結點的 GRU + Transformer（先檢查 sha256）；指定：只用那些模型（可多個，機率平均）。"""
     if path:
-        return {Path(path).stem: load_model(path)}
+        paths = [path] if isinstance(path, (str, Path)) else list(path)
+        models = {Path(q).stem: load_model(q) for q in paths}
+        assert len({tuple(m[4]) for m in models.values()}) == 1, "各模型詞表需一致"
+        return models
     for name, rel in MODELS.items():
         if not sha256(ROOT / rel).startswith(FROZEN_SHA[name]):
             sys.exit(f"{rel} 的 sha256 與凍結點（{FROZEN_SHA[name]}…）不同，停止")
@@ -277,10 +281,65 @@ def top3(st):
     return " | ".join(f"{c} {p:.2f}" for c, p in zip(st.pending["names"], st.pending["probs"]))
 
 
+# 彩蛋詞 67：sentence.py 的檢查只認英文字母（sha256 鎖定、不改），所以送 LLM 前換成英文代號，造好句再換回 67。
+# 代號演變（2026-12-24 實測，筆電 qwen3.5:4b 與 Groq qwen3.8-27b）：sixseven 會被拆成 six seven（檢查判缺詞）；
+# xqz 沒有意思，連續比時 Groq 依「說不通就換第二名」把它換掉；meme 有意思，兩種模式都保留（I like the meme. / I like memes.）。
+WORD_ALIAS = {"67": "meme"}
+# 換回時連冠詞、複數、中文譯名一起換：the meme / memes → 67，這個迷因 / 迷因 → 67
+BACK_PATTERNS = {"meme": [r"\b(?:the |a |an |this |that )?memes?\b", r"(?:這個|那個|一個|這|那)?(?:迷因|梗圖)"]}
+
+
+def alias_words(words):
+    back = {WORD_ALIAS[w]: w for w in words if w in WORD_ALIAS}
+    return [WORD_ALIAS.get(w, w) for w in words], back
+
+
+def unalias(text, back):
+    if not text:
+        return text
+    for a, w in back.items():
+        for pat in BACK_PATTERNS.get(a, [re.escape(a)]):
+            text = re.sub(pat, w, text, flags=re.IGNORECASE)
+    return text
+
+
+REV_ALIAS = {v: k for k, v in WORD_ALIAS.items()}  # xqz → 67（顯示用）
+_fixed = LAT.fixed
+LAT.fixed = lambda word: _fixed(WORD_ALIAS.get(word.lower(), word))  # --lattice：已確認的 67 送 LLM 時也用代號
+
+
+def lattice_unalias(st):
+    """--lattice：候選、選定的詞與句子、退回逐詞確認的佇列，在畫面上都把代號換回 67。只改顯示與狀態，不改 LLM 的輸出判斷。"""
+    if st.candidates:
+        for c in st.candidates:
+            c["en"], c["zh"] = unalias(c["en"], REV_ALIAS), unalias(c["zh"], REV_ALIAS)
+            c["words"] = [REV_ALIAS.get(w, w) for w in c["words"]]
+    for w in st.words:
+        w["word"], w["top1"] = REV_ALIAS.get(w["word"], w["word"]), REV_ALIAS.get(w.get("top1"), w.get("top1"))
+    st.sentence, st.zh = unalias(st.sentence, REV_ALIAS), unalias(st.zh, REV_ALIAS)
+    if st.pending is not None:
+        st.pending["names"] = [REV_ALIAS.get(n, n) for n in st.pending["names"]]
+    st.queue = [[dict(o, gloss=REV_ALIAS.get(o["gloss"].lower(), o["gloss"].lower()).upper()) for o in pos] for pos in st.queue]
+
+
+def save_seg(a, kp, st):
+    """--save-segments：把這一段的關鍵點（沒有影像）和前三名存成 npz，方便事後畫骨架比對。只寫檔，不影響辨識與流程。"""
+    if not getattr(a, "save_segments", None):
+        return
+    out = Path(a.save_segments); out.mkdir(parents=True, exist_ok=True)
+    names = list(st.pending["names"]); probs = list(st.pending["probs"])
+    tag = time.strftime("%H%M%S")
+    f = out / f"{tag}_{names[0]}.npz"
+    np.savez(f, **{k: np.asarray(v) for k, v in kp.items()}, top3=np.array(names), top3_p=np.array(probs, np.float32),
+             mode=np.array("lattice" if a.lattice else "word"))
+    print(f"存下這段：{f}  前三名 " + " | ".join(f"{n} {p:.2f}" for n, p in zip(names, probs)))
+
+
 def send(st, llm_model, prompt="improved", speaker=None, host="http://localhost:11434"):
     """把確認好的詞序列送 LLM 造句。improved = 判過分的設定（見檔頭）；current = 舊的部署設定。
     speaker（--speak）：造好之後在背景念出來；只念已經決定好的句子，不改變輸出。"""
     words = [w["word"] for w in st.words]
+    words, back = alias_words(words)
     zh = None
     try:
         if prompt == "improved":
@@ -289,6 +348,8 @@ def send(st, llm_model, prompt="improved", speaker=None, host="http://localhost:
             sent, _ = make_sentence(words, llm_model)
     except OSError:  # Ollama 沒開或連不到
         sent = None
+    sent, zh = unalias(sent, back), unalias(zh, back)
+    words = [back.get(w, w) for w in words]
     st.sentence = sent or ("[LLM unavailable] " + " ".join(w.upper() for w in words))
     st.zh = zh if sent else None  # 英文沒通過檢查時不顯示繁中
     if st.zh:
@@ -302,10 +363,12 @@ def apply_lattice(st, res):
     cands, label = res
     if cands:
         LAT.offer(st, cands)
+        lattice_unalias(st)
         for i, c in enumerate(st.candidates):
             print(f"{i + 1}. {c['en']}  {c['zh']}")
         return "lattice_send", f"{label} | " + " | ".join(f"{i + 1} {c['en']}" for i, c in enumerate(st.candidates))
     LAT.reject(st)
+    lattice_unalias(st)
     return "lattice_reject", label
 
 
@@ -321,7 +384,7 @@ def draw_lattice(view, st, gestures, steps):
     face = cv2.FontFace("sans")
     h, w = view.shape[:2]
     if st.lattice and not st.candidates:
-        txt = "not confirmed yet: " + "  ".join(p[0]["gloss"] + "?" for p in st.lattice) + "   (palms together / s = make sentences)"
+        txt = "not confirmed yet: " + "  ".join(REV_ALIAS.get(p[0]["gloss"].lower(), p[0]["gloss"]).upper() + "?" for p in st.lattice) + "   (palms together / s = make sentences)"
         cv2.putText(view, txt, (20, 75), (255, 255, 0), face, 22, 600)
     if st.candidates:
         ov = view.copy(); cv2.rectangle(ov, (10, 55), (w - 10, 70 + 62 * len(st.candidates) + 34), (0, 0, 0), -1)
@@ -548,19 +611,21 @@ def render(view, st, rec, llm_model, gestures=False, clf="GRU+Transformer avg", 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", help="只用這一個模型檔（備案、除錯）；預設 = 凍結點的 GRU + Transformer 機率平均")
+    ap.add_argument("--model", nargs="+", help="只用這些模型檔（可多個、機率平均；備案、除錯、彩蛋候選模型）；預設 = 凍結點的 GRU + Transformer 機率平均")
     ap.add_argument("--confirm", default="normal", choices=["normal", "strict"])
     ap.add_argument("--llm-model", default="qwen3.5:4b", help="本機 Ollama 模型名稱")
     ap.add_argument("--prompt", default="improved", choices=["improved", "current"],
                     help="improved = 改良 prompt（英文 + 繁中，預設）；current = 舊 prompt（只出英文，備案配 qwen2.5:7b）")
     ap.add_argument("--replay", help="重播模式：依序載入這個資料夾裡的 .npz，不開攝影機")
     ap.add_argument("--camera", default="0")
+    ap.add_argument("--skeleton-only", action="store_true", help="畫面不顯示攝影機影像（沒有臉），只畫 MediaPipe 骨架；辨識照常用原始畫面。錄 demo 影片用")
     ap.add_argument("--gestures", action="store_true", help="加上手勢操作（只在有攝影機時；鍵盤照常可用）")
     ap.add_argument("--auto-segment", action="store_true", help="自動切段：手舉起來開始、放下結束（只在有攝影機時）")
     ap.add_argument("--steps", type=int, default=2, choices=[1, 2], help="手勢確認：2 = 手指反白、讚確認（預設）；1 = 手指直接確認")
     ap.add_argument("--fist", action="store_true", help="詞與詞之間握拳 1 秒 = 刪除上一個詞（按鍵切段時有效）")
     ap.add_argument("--cross", action="store_true", help="等待確認時雙手食指交叉 = 三個都不對、重比（搖手與 r 照常可用）")
     ap.add_argument("--log", help="X7：事件記錄 csv 的路徑")
+    ap.add_argument("--save-segments", help="把每一段比的關鍵點（不含影像）與前三名存到這個資料夾（除錯、骨架比對用）")
     ap.add_argument("--target", default="", help="X7：這次要比的句子（只寫進記錄）")
     ap.add_argument("--speak", action="store_true", help="LLM 造好句子後用 macOS 的 say 念出來（先英文、再繁中；預設關）")
     ap.add_argument("--en-voice", default="Samantha", help="--speak 的英文聲音（say -v '?' 可列出）")
@@ -598,6 +663,7 @@ def main():
     def to_lattice():
         """--lattice：剛辨識完的前三名直接排進 lattice，不等確認。"""
         if a.lattice and st.pending is not None and not st.queue:
+            st.pending["names"] = [WORD_ALIAS.get(n, n) for n in st.pending["names"]]  # 67 → 代號（見 WORD_ALIAS）
             st.lattice.append(LAT.from_pending(st.pending)); st.pending = None
             log("lattice_add", "idle", " ".join(p[0]["gloss"] for p in st.lattice), st)
             if not a.no_prefetch and st.waiting is None and pf.request(LAT.positions_of(st)):
@@ -641,6 +707,7 @@ def main():
 
     def do_choose(k, how):
         c = LAT.choose(st, k)
+        lattice_unalias(st)
         if c:
             log("choose", "choose", f"{how} #{k + 1} {c['en']}", st)
             print(f"{st.sentence}  {st.zh}")
@@ -649,7 +716,7 @@ def main():
 
     def do_reject(how):
         if st.candidates:
-            LAT.reject(st); log("lattice_reject", "choose", how, st); log("pending", "await", top3(st), st)
+            LAT.reject(st); lattice_unalias(st); log("lattice_reject", "choose", how, st); log("pending", "await", top3(st), st)
 
     replay = sorted(Path(a.replay).glob("*.npz")) if a.replay else None
     cam = None if replay else LiveCapture(a.camera)
@@ -671,7 +738,7 @@ def main():
             frame, hands, score, pose = got
             if seg is not None:
                 seg.add(frame, hands, score, pose, keep_frame=False)
-            view = draw_preview(frame, hands)
+            view = draw_skeleton_view(frame, hands, pose) if a.skeleton_only else draw_preview(frame, hands)
             now = time.monotonic()
             size = (frame.shape[1], frame.shape[0])
             if auto:
@@ -689,7 +756,7 @@ def main():
                         kp = dict(hands=np.stack(h_), hand_score=np.stack(s_), pose=np.stack(p_),
                                   fps=np.float32((len(t_) - 1) / max(t_[-1] - t_[0], 1e-6)),
                                   size=np.array((frame.shape[1], frame.shape[0]), np.float32))
-                        st.set_pending(*classify(model, kp))
+                        st.set_pending(*classify(model, kp)); save_seg(a, kp, st)
                         log("pending", "await", top3(st), st)
                         to_lattice()
                     g = pray.update(hands, now) if auto.recording() else None  # 錄的時候只看合掌
@@ -775,7 +842,7 @@ def main():
             else:
                 s, seg = seg, None
                 if len(s) >= 5:
-                    st.set_pending(*classify(model, s.kp((frame.shape[1], frame.shape[0]))))
+                    kp = s.kp((frame.shape[1], frame.shape[0])); st.set_pending(*classify(model, kp)); save_seg(a, kp, st)
                     log("pending", "await", top3(st), st)
                     to_lattice()
                 else:

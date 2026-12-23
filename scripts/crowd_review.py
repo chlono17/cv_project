@@ -82,7 +82,9 @@ def render(cid):
 
 
 def main():
+    global DATA
     ap = argparse.ArgumentParser()
+    ap.add_argument("--data", default=str(DATA), help="資料夾（彩蛋詞用 data/crowd_extra）")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("list"); p.add_argument("--state", default="pending", choices=STATES)
     p = sub.add_parser("render"); p.add_argument("id")
@@ -90,6 +92,7 @@ def main():
         p = sub.add_parser(name); p.add_argument("id"); p.add_argument("--reviewer", required=True)
         p.add_argument("--reason", default="")
     a = ap.parse_args()
+    DATA = Path(a.data)
     if a.cmd == "list":
         clips = list_clips(DATA, a.state)
         for m in clips:
