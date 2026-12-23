@@ -3268,3 +3268,26 @@ v2-MSASL 從來沒在 webcam 上測過（它的登記寫「交給 v2 webcam 驗�
 ### 執行
 - 新程式 `scripts/v2msasl_webcam.py`（重用 `webcam_eval.py` 的 `load_model`、`softmax`）；只用 CPU（`CUDA_VISIBLE_DEVICES=""`）、`nice -n 19`
 - 輸出 `outputs/v2msasl_webcam/`（逐段 `clips.csv`、逐詞 `words.csv`、`summary.txt`；不進 git）；結果寫回本節
+
+### 結果（2026-12-23 23:53:38，`scripts/v2msasl_webcam.py`（`e2e31fa`）→ `outputs/v2msasl_webcam/summary.txt`、`clips.csv`、`words.csv`）
+
+- 照實記錄：23:53:25 第一次執行時，這份 clone 沒有 `models/v2` 的連結（cloud_setup 只連 `final`、`pretrain`），在列印 v2 模型 sha256 時就停了；
+  當時 v1 檢查已過、**還沒上鎖、沒有用 v2 預測任何片段**、輸出資料夾是空的。補上連結 `models/v2 → /home/chuyi/cv_project/models/v2`（gitignore，只讀）後 23:53:38 執行，這是唯一一次完整執行
+- 正式執行前的試跑：以 v1 代替 v2、輸出到暫存區，確認流程；沒有用 v2 預測任何 webcam 片段
+- 檢查通過：v1 sha256 = 凍結點；v1 重現 top-1 78.0%、top-3 96.7%，與「session A 最終報告」相同
+- v2-MSASL 模型：`gru_h256_s0_v2.pt`（`1d26e8d0…`）＋ `transformer_h128_s0_v2.pt`（`f81d31ff…`），機率平均
+
+| 機率平均（150 段） | v1（凍結） | v2-MSASL | v2 − v1 | 以詞 bootstrap 95% 區間 | 配對（v2 對 v1 錯／v1 對 v2 錯） |
+|---|---|---|---|---|---|
+| top-1 | 78.0%（117） | **84.7%（127）** | **+6.7 點** | [+2.0, +11.3] | 11 段／1 段 |
+| top-3 | 96.7%（145） | 98.0%（147） | +1.3 點 | [−1.3, +4.0] | 3 段／1 段 |
+
+- **判定（登記規則，top-1）：區間 [+2.0, +11.3]，下界 > 0 →「變好」**；top-3 只描述（區間含 0）
+- 逐詞 top-1（各 5 段，v1 → v2；只描述）：變好 9 個詞——DOCTOR 3→5、DOG 0→2、FAMILY 4→5、GO 4→5、LIKE 4→5、NEED 1→2、PIZZA 0→1、TELL 3→4、WHO 1→2；
+  變差 1 個——APPLE 3→2（v2 有 3 段 APPLE→YES）；其餘 20 詞不變。單一詞只有 5 段，逐詞的差異這個樣本量無法判斷
+- v2 仍常錯的：DOG→CANDY 3、LATER→DRINK 3、PIZZA→NO 3、WHO→CANDY 3、APPLE→YES 3；LATER 的 top-3 由 4 降為 3
+- 解讀與限制（報告要寫）：
+  - 只有 1 位錄製者（不會手語、照參考影片模仿）、每詞 5 段；bootstrap 只對「換一組詞」，**不包含「換一個人」**，不能說換人也會變好
+  - session A 曾用來決定 v1 的部分設定，對 v1 稍微有利；在這個條件下 v2 仍較高
+  - session B（v1 的最終測試）沒有用；v2 若要正式取代 v1，需要新的、沒用過的 webcam 資料（例如其他組員）
+  - 依 v2-MSASL 登記，demo 繼續用 v1；是否改用 v2 由使用者另外決定
