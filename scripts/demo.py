@@ -300,6 +300,25 @@ def unalias(text, back):
     return text
 
 
+REV_ALIAS = {v: k for k, v in WORD_ALIAS.items()}  # xqz → 67（顯示用）
+_fixed = LAT.fixed
+LAT.fixed = lambda word: _fixed(WORD_ALIAS.get(word.lower(), word))  # --lattice：已確認的 67 送 LLM 時也用代號
+
+
+def lattice_unalias(st):
+    """--lattice：候選、選定的詞與句子、退回逐詞確認的佇列，在畫面上都把代號換回 67。只改顯示與狀態，不改 LLM 的輸出判斷。"""
+    if st.candidates:
+        for c in st.candidates:
+            c["en"], c["zh"] = unalias(c["en"], REV_ALIAS), unalias(c["zh"], REV_ALIAS)
+            c["words"] = [REV_ALIAS.get(w, w) for w in c["words"]]
+    for w in st.words:
+        w["word"], w["top1"] = REV_ALIAS.get(w["word"], w["word"]), REV_ALIAS.get(w.get("top1"), w.get("top1"))
+    st.sentence, st.zh = unalias(st.sentence, REV_ALIAS), unalias(st.zh, REV_ALIAS)
+    if st.pending is not None:
+        st.pending["names"] = [REV_ALIAS.get(n, n) for n in st.pending["names"]]
+    st.queue = [[dict(o, gloss=REV_ALIAS.get(o["gloss"].lower(), o["gloss"].lower()).upper()) for o in pos] for pos in st.queue]
+
+
 def send(st, llm_model, prompt="improved", speaker=None, host="http://localhost:11434"):
     """把確認好的詞序列送 LLM 造句。improved = 判過分的設定（見檔頭）；current = 舊的部署設定。
     speaker（--speak）：造好之後在背景念出來；只念已經決定好的句子，不改變輸出。"""
@@ -328,10 +347,12 @@ def apply_lattice(st, res):
     cands, label = res
     if cands:
         LAT.offer(st, cands)
+        lattice_unalias(st)
         for i, c in enumerate(st.candidates):
             print(f"{i + 1}. {c['en']}  {c['zh']}")
         return "lattice_send", f"{label} | " + " | ".join(f"{i + 1} {c['en']}" for i, c in enumerate(st.candidates))
     LAT.reject(st)
+    lattice_unalias(st)
     return "lattice_reject", label
 
 
@@ -625,6 +646,7 @@ def main():
     def to_lattice():
         """--lattice：剛辨識完的前三名直接排進 lattice，不等確認。"""
         if a.lattice and st.pending is not None and not st.queue:
+            st.pending["names"] = [WORD_ALIAS.get(n, n) for n in st.pending["names"]]  # 67 → 代號（見 WORD_ALIAS）
             st.lattice.append(LAT.from_pending(st.pending)); st.pending = None
             log("lattice_add", "idle", " ".join(p[0]["gloss"] for p in st.lattice), st)
             if not a.no_prefetch and st.waiting is None and pf.request(LAT.positions_of(st)):
@@ -668,6 +690,7 @@ def main():
 
     def do_choose(k, how):
         c = LAT.choose(st, k)
+        lattice_unalias(st)
         if c:
             log("choose", "choose", f"{how} #{k + 1} {c['en']}", st)
             print(f"{st.sentence}  {st.zh}")
@@ -676,7 +699,7 @@ def main():
 
     def do_reject(how):
         if st.candidates:
-            LAT.reject(st); log("lattice_reject", "choose", how, st); log("pending", "await", top3(st), st)
+            LAT.reject(st); lattice_unalias(st); log("lattice_reject", "choose", how, st); log("pending", "await", top3(st), st)
 
     replay = sorted(Path(a.replay).glob("*.npz")) if a.replay else None
     cam = None if replay else LiveCapture(a.camera)
