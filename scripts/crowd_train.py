@@ -35,7 +35,10 @@ def main():
     ap.add_argument("--holdout", help="這位比劃者（代號）的片段不訓練，只用來比較")
     ap.add_argument("--tag", default="pilot")
     ap.add_argument("--data", default=str(DATA), help="手機資料資料夾（預設 data/crowd）")
+    ap.add_argument("--extra-words", default="", help="30 詞以外的新詞（逗號分隔，例如彩蛋 67）：加成新類別")
+    ap.add_argument("--extra-data", default=str(ROOT / "data/crowd_extra"), help="新詞的手機資料資料夾")
     a = ap.parse_args()
+    extra = [w.strip().lower() for w in a.extra_words.split(",") if w.strip() and w.strip().lower() not in DEMO30]
     out = ROOT / "models/crowd" / a.tag / f"{a.net}_demo30_a2d_crowd.pt"
     assert "models/final" not in str(out)
 
@@ -52,6 +55,12 @@ def main():
     Xa = load_augmented(meta, cfg, k=10)
 
     crowd = load_approved(a.data, set(glosses))
+    if extra:  # 新詞接在 30 詞後面，成為第 31、32… 類
+        glosses = list(glosses) + extra
+        crowd += load_approved(a.extra_data, set(extra))
+        missing = [w for w in extra if not any(m["word"] == w for _, m in crowd)]
+        if missing:
+            sys.exit(f"新詞沒有已核准的片段：{missing}（先用 crowd_review.py --data {a.extra_data} approve <id> --reviewer <名字> 核准）")
     train = [(kp, m) for kp, m in crowd if m["contributor"] != a.holdout]
     test = [(kp, m) for kp, m in crowd if m["contributor"] == a.holdout]
     if not train:
@@ -77,12 +86,14 @@ def main():
     if test:
         Xt = np.stack([preprocess(kp, cfg) for kp, _ in test])
         yt = np.array([vocab[mm["word"]] for _, mm in test])
-        net, _, mu, sd, gl = load_model(ROOT / f"models/final/{a.net}_demo30_a2d.pt")
-        assert gl == glosses
-        with torch.no_grad():
-            frozen = net(torch.tensor((Xt - mu) / sd, dtype=torch.float32)).numpy()
         cand = m.scores(Xt)
-        for name, s in (("凍結模型", frozen), ("候選模型", cand)):
+        pairs = [("候選模型", cand)]
+        if not extra:  # 有新詞時凍結模型不認得，無法比較
+            net, _, mu, sd, gl = load_model(ROOT / f"models/final/{a.net}_demo30_a2d.pt")
+            assert gl == glosses
+            with torch.no_grad():
+                pairs.insert(0, ("凍結模型", net(torch.tensor((Xt - mu) / sd, dtype=torch.float32)).numpy()))
+        for name, s in pairs:
             print(f"{name}：top-1 {topk_acc(s, yt, 1):.1%}、top-3 {topk_acc(s, yt, 3):.1%}（{len(yt)} 段、1 人）")
         print("注意：只有 1 位比劃者、段數少，這個樣本量無法判斷兩者是否真的有差異")
 

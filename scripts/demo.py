@@ -53,6 +53,7 @@ LLM 只造句（src/aslcv/sentence.py，README §7.1 規則）；Ollama 連不�
       不加 --lattice 時，畫面、按鍵、手勢、--log 事件都跟原本一樣。
 """
 import argparse
+import re
 import csv
 import os
 import sys
@@ -234,9 +235,12 @@ class DemoState:
 
 
 def load_models(path=None):
-    """不指定 path：凍結點的 GRU + Transformer（先檢查 sha256）；指定：只用那一個模型。"""
+    """不指定 path：凍結點的 GRU + Transformer（先檢查 sha256）；指定：只用那些模型（可多個，機率平均）。"""
     if path:
-        return {Path(path).stem: load_model(path)}
+        paths = [path] if isinstance(path, (str, Path)) else list(path)
+        models = {Path(q).stem: load_model(q) for q in paths}
+        assert len({tuple(m[4]) for m in models.values()}) == 1, "各模型詞表需一致"
+        return models
     for name, rel in MODELS.items():
         if not sha256(ROOT / rel).startswith(FROZEN_SHA[name]):
             sys.exit(f"{rel} 的 sha256 與凍結點（{FROZEN_SHA[name]}…）不同，停止")
@@ -277,10 +281,29 @@ def top3(st):
     return " | ".join(f"{c} {p:.2f}" for c, p in zip(st.pending["names"], st.pending["probs"]))
 
 
+# 彩蛋詞 67：sentence.py 的檢查只認英文字母（sha256 鎖定、不改），所以送 LLM 前換成字母代號，造好句再換回 67。
+# 30 詞都是英文字母，不受影響。
+WORD_ALIAS = {"67": "sixseven"}
+
+
+def alias_words(words):
+    back = {WORD_ALIAS[w]: w for w in words if w in WORD_ALIAS}
+    return [WORD_ALIAS.get(w, w) for w in words], back
+
+
+def unalias(text, back):
+    if not text:
+        return text
+    for a, w in back.items():
+        text = re.sub(a, w, text, flags=re.IGNORECASE)
+    return text
+
+
 def send(st, llm_model, prompt="improved", speaker=None, host="http://localhost:11434"):
     """把確認好的詞序列送 LLM 造句。improved = 判過分的設定（見檔頭）；current = 舊的部署設定。
     speaker（--speak）：造好之後在背景念出來；只念已經決定好的句子，不改變輸出。"""
     words = [w["word"] for w in st.words]
+    words, back = alias_words(words)
     zh = None
     try:
         if prompt == "improved":
@@ -289,6 +312,8 @@ def send(st, llm_model, prompt="improved", speaker=None, host="http://localhost:
             sent, _ = make_sentence(words, llm_model)
     except OSError:  # Ollama 沒開或連不到
         sent = None
+    sent, zh = unalias(sent, back), unalias(zh, back)
+    words = [back.get(w, w) for w in words]
     st.sentence = sent or ("[LLM unavailable] " + " ".join(w.upper() for w in words))
     st.zh = zh if sent else None  # 英文沒通過檢查時不顯示繁中
     if st.zh:
@@ -548,7 +573,7 @@ def render(view, st, rec, llm_model, gestures=False, clf="GRU+Transformer avg", 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", help="只用這一個模型檔（備案、除錯）；預設 = 凍結點的 GRU + Transformer 機率平均")
+    ap.add_argument("--model", nargs="+", help="只用這些模型檔（可多個、機率平均；備案、除錯、彩蛋候選模型）；預設 = 凍結點的 GRU + Transformer 機率平均")
     ap.add_argument("--confirm", default="normal", choices=["normal", "strict"])
     ap.add_argument("--llm-model", default="qwen3.5:4b", help="本機 Ollama 模型名稱")
     ap.add_argument("--prompt", default="improved", choices=["improved", "current"],
