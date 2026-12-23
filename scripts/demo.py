@@ -71,7 +71,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from aslcv import lattice as LAT  # noqa: E402
 from aslcv.gesture import ControlState, finger_states, to_px  # noqa: E402
 from aslcv.gesture import CROSS, FIST, ONE, PRAYER, THREE, THUMB, TWO, WAVE, GestureTracker  # noqa: E402
-from aslcv.live import LiveCapture, Segment, draw_preview  # noqa: E402
+from aslcv.live import LiveCapture, Segment, draw_preview, draw_skeleton_view  # noqa: E402
 from aslcv.llm_backend import Backend, add_args as add_llm_args, from_args as llm_from_args  # noqa: E402
 from aslcv.segment import AutoSegmenter, is_active  # noqa: E402
 from aslcv.preprocess import preprocess  # noqa: E402
@@ -580,6 +580,7 @@ def main():
                     help="improved = 改良 prompt（英文 + 繁中，預設）；current = 舊 prompt（只出英文，備案配 qwen2.5:7b）")
     ap.add_argument("--replay", help="重播模式：依序載入這個資料夾裡的 .npz，不開攝影機")
     ap.add_argument("--camera", default="0")
+    ap.add_argument("--skeleton-only", action="store_true", help="畫面不顯示攝影機影像（沒有臉），只畫 MediaPipe 骨架；辨識照常用原始畫面。錄 demo 影片用")
     ap.add_argument("--gestures", action="store_true", help="加上手勢操作（只在有攝影機時；鍵盤照常可用）")
     ap.add_argument("--auto-segment", action="store_true", help="自動切段：手舉起來開始、放下結束（只在有攝影機時）")
     ap.add_argument("--steps", type=int, default=2, choices=[1, 2], help="手勢確認：2 = 手指反白、讚確認（預設）；1 = 手指直接確認")
@@ -696,7 +697,7 @@ def main():
             frame, hands, score, pose = got
             if seg is not None:
                 seg.add(frame, hands, score, pose, keep_frame=False)
-            view = draw_preview(frame, hands)
+            view = draw_skeleton_view(frame, hands, pose) if a.skeleton_only else draw_preview(frame, hands)
             now = time.monotonic()
             size = (frame.shape[1], frame.shape[0])
             if auto:
