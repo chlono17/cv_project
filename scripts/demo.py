@@ -282,8 +282,9 @@ def top3(st):
 
 
 # 彩蛋詞 67：sentence.py 的檢查只認英文字母（sha256 鎖定、不改），所以送 LLM 前換成字母代號，造好句再換回 67。
+# 代號用 xqz：sixseven 會被 LLM 拆成 six seven（檢查判缺詞）；xqz 英文、繁中都原樣保留（2026-12-24 06:41 筆電 qwen3.5:4b 實測）。
 # 30 詞都是英文字母，不受影響。
-WORD_ALIAS = {"67": "sixseven"}
+WORD_ALIAS = {"67": "xqz"}
 
 
 def alias_words(words):
