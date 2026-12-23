@@ -44,10 +44,13 @@ def test_rank_of_with_mask():
 
 
 def test_final_eval_refuses_without_session():
+    """正式評估只能跑一次：還沒準備好時拒絕、已經評估過（summary.txt 存在，2026-12-20 之後的伺服器）也拒絕，而且都不寫檔。"""
+    summ = ve.OUT / "final_eval/summary.txt"
+    before = summ.stat().st_mtime if summ.exists() else None
     r = subprocess.run([sys.executable, "scripts/v2_verify_eval.py"], cwd=ROOT, capture_output=True, text=True,
                        env={"CUDA_VISIBLE_DEVICES": "", "PATH": "/usr/bin:/bin"})
-    assert r.returncode != 0 and ("還沒準備好" in r.stderr or "沒有任何片段" in r.stderr), r.stderr
-    assert not (ve.OUT / "final_eval/summary.txt").exists()
+    assert r.returncode != 0 and any(m in r.stderr for m in ["還沒準備好", "沒有任何片段", "已存在"]), r.stderr
+    assert (summ.stat().st_mtime if summ.exists() else None) == before  # 沒有寫入或覆蓋
 
 
 def test_speed_analysis_rules():
