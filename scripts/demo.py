@@ -319,6 +319,19 @@ def lattice_unalias(st):
     st.queue = [[dict(o, gloss=REV_ALIAS.get(o["gloss"].lower(), o["gloss"].lower()).upper()) for o in pos] for pos in st.queue]
 
 
+def save_seg(a, kp, st):
+    """--save-segments：把這一段的關鍵點（沒有影像）和前三名存成 npz，方便事後畫骨架比對。只寫檔，不影響辨識與流程。"""
+    if not getattr(a, "save_segments", None):
+        return
+    out = Path(a.save_segments); out.mkdir(parents=True, exist_ok=True)
+    names = list(st.pending["names"]); probs = list(st.pending["probs"])
+    tag = time.strftime("%H%M%S")
+    f = out / f"{tag}_{names[0]}.npz"
+    np.savez(f, **{k: np.asarray(v) for k, v in kp.items()}, top3=np.array(names), top3_p=np.array(probs, np.float32),
+             mode=np.array("lattice" if a.lattice else "word"))
+    print(f"存下這段：{f}  前三名 " + " | ".join(f"{n} {p:.2f}" for n, p in zip(names, probs)))
+
+
 def send(st, llm_model, prompt="improved", speaker=None, host="http://localhost:11434"):
     """把確認好的詞序列送 LLM 造句。improved = 判過分的設定（見檔頭）；current = 舊的部署設定。
     speaker（--speak）：造好之後在背景念出來；只念已經決定好的句子，不改變輸出。"""
@@ -609,6 +622,7 @@ def main():
     ap.add_argument("--fist", action="store_true", help="詞與詞之間握拳 1 秒 = 刪除上一個詞（按鍵切段時有效）")
     ap.add_argument("--cross", action="store_true", help="等待確認時雙手食指交叉 = 三個都不對、重比（搖手與 r 照常可用）")
     ap.add_argument("--log", help="X7：事件記錄 csv 的路徑")
+    ap.add_argument("--save-segments", help="把每一段比的關鍵點（不含影像）與前三名存到這個資料夾（除錯、骨架比對用）")
     ap.add_argument("--target", default="", help="X7：這次要比的句子（只寫進記錄）")
     ap.add_argument("--speak", action="store_true", help="LLM 造好句子後用 macOS 的 say 念出來（先英文、再繁中；預設關）")
     ap.add_argument("--en-voice", default="Samantha", help="--speak 的英文聲音（say -v '?' 可列出）")
@@ -739,7 +753,7 @@ def main():
                         kp = dict(hands=np.stack(h_), hand_score=np.stack(s_), pose=np.stack(p_),
                                   fps=np.float32((len(t_) - 1) / max(t_[-1] - t_[0], 1e-6)),
                                   size=np.array((frame.shape[1], frame.shape[0]), np.float32))
-                        st.set_pending(*classify(model, kp))
+                        st.set_pending(*classify(model, kp)); save_seg(a, kp, st)
                         log("pending", "await", top3(st), st)
                         to_lattice()
                     g = pray.update(hands, now) if auto.recording() else None  # 錄的時候只看合掌
@@ -825,7 +839,7 @@ def main():
             else:
                 s, seg = seg, None
                 if len(s) >= 5:
-                    st.set_pending(*classify(model, s.kp((frame.shape[1], frame.shape[0]))))
+                    kp = s.kp((frame.shape[1], frame.shape[0])); st.set_pending(*classify(model, kp)); save_seg(a, kp, st)
                     log("pending", "await", top3(st), st)
                     to_lattice()
                 else:
