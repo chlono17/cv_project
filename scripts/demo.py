@@ -381,7 +381,7 @@ def draw_lattice(view, st, gestures, steps):
     face = cv2.FontFace("sans")
     h, w = view.shape[:2]
     if st.lattice and not st.candidates:
-        txt = "not confirmed yet: " + "  ".join(p[0]["gloss"] + "?" for p in st.lattice) + "   (palms together / s = make sentences)"
+        txt = "not confirmed yet: " + "  ".join(REV_ALIAS.get(p[0]["gloss"].lower(), p[0]["gloss"]).upper() + "?" for p in st.lattice) + "   (palms together / s = make sentences)"
         cv2.putText(view, txt, (20, 75), (255, 255, 0), face, 22, 600)
     if st.candidates:
         ov = view.copy(); cv2.rectangle(ov, (10, 55), (w - 10, 70 + 62 * len(st.candidates) + 34), (0, 0, 0), -1)
