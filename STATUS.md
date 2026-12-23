@@ -3326,3 +3326,25 @@ notes 50 詞都錄滿 3 次、沒有 redo。註：前幾筆座位描述有「背
 - 依登記不據此改 epoch 數或任何設定；以上「最低在第幾 epoch」只有 seed 0、每折 67～69 支測試影片，波動大，不代表該停在那裡
 - 另外：同時補了報告圖 `scripts/plot_compare.py`（分類器每折比較，平均 62.7／70.0／75.8／76.9／80.5 檢查通過）、
   `scripts/plot_learning_curve.py`（學習曲線，100% 的值與 summary.txt 相同），圖在 `outputs/figures/`
+
+## 手機錄製試辦版：第一次真實上傳與相關偏離（2026-12-23～24，使用者決定；2026-12-24 00:1x 寫，照實記錄）
+
+### 發生了什麼
+- 使用者本人比 PIZZA，由別人用手機（後鏡頭）拍，約 2.8 秒；影片由使用者附加到 Claude 對話（`crowd_browser_demo.md` 寫明的選項，影片會上傳到 Anthropic），
+  Claude 轉成 H.264 後用 Claude in Chrome 在使用者 Windows 桌機的錄製網頁（`localhost:8765`，展示包 `cv_project_demo`）上傳
+- 結果：`✓ 已收到「pizza」：84 幀，100% 看到手`；id `20261223-193634_pizza_demo01_5c676c`（代號 demo01 = 使用者本人）
+- Windows 上 `crowd_review.py list`、`render` 跑通（`render` 一開始缺 matplotlib，已在 PR #39 補進啟動檔）；使用者目視後 `approve`（審核者 eason）。
+  桌機沒有參考影片資料，GIF 只有錄製者一格，沒有並排比對；鏡像沒有逐幀確認
+- 23:4x 為了重截清楚的簡報截圖，又上傳了一次同一段影片 → 桌機 `pending/` 多一段重複片段，**要 reject**（原因：重複上傳，簡報截圖用）
+
+### 偏離（都是使用者明確決定的）
+1. **`data/crowd/` 用 LINE 傳給 chuYi（未加密）**：原因是來不及當面交。只含使用者本人的 1 段骨架座標（`.npz`、`.json`）與 `review_log.csv`，
+   沒有影片、沒有人臉；收到後兩邊要刪掉 LINE 上的檔案。違反「`data/` 不上傳到任何外部服務」與手機錄製試辦版「不傳到雲端硬碟、群組」的規則
+2. **審核 GIF（`outputs/crowd/review/20261223-193634_pizza_demo01_5c676c.gif`）放進期末簡報**：經 Claude 的雲端工作區上傳到 Canva，放在簡報「實際 demo（PIZZA）」頁。
+   違反「`outputs/` 不上傳到任何外部服務」與「骨架動畫不要放進報告或簡報」。理由：是使用者本人的骨架、本人同意，不涉及 WLASL 授權或他人隱私；
+   **只放錄製者本人那一格**，和參考影片並排的版本（含 WLASL 關鍵點）不放
+- 規則本身不變：其他人的手機錄製資料、任何 WLASL／MS-ASL 衍生的關鍵點與 GIF，仍然不上傳、不放進報告或簡報
+
+### 還沒做
+- 資料放上 cguhpc2 後：和參考影片並排比對、逐幀檢查鏡像與肩膀偵測（交接說明已給 chuYi）
+- 桌機 `pending/` 的重複片段 reject
