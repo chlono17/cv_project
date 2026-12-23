@@ -3224,6 +3224,9 @@ notes 50 詞都錄滿 3 次、沒有 redo。註：前幾筆座位描述有「背
 - **鎖定核對**：跑之前程式自動核對 `docs/llm_eval_set.csv` sha256 = `ca7ce059…`（§7.2 評估集重新鎖定）、`src/aslcv/sentence.py`（換行統一成 LF）= `82ec50d` 的版本；不同就停止
 - **判分**：由**組員**照 9/28 的同一套原則判（`scripts/e5_run.py` 產生的打亂順序評分表 `judge_macbook-air.csv`，只有編號、不給 id 與題型）：
   **意思 1/0、通順度 1～5、繁中 1/0**，每格寫理由；英文跟期望英文任一版本完全相同 → 意思預填 1。評完用 `scripts/e5_score.py --machine macbook-air` 統計（Wilson 95% 區間、各題型）
+- **判分細則補登記（2026-12-24 01:3x，判分開始之前；評分表已產生但還沒有人填）**：原登記只寫了「通順度 1～5」沒有定義每一級，補上：
+  **5** 自然，像母語者寫的；**4** 小瑕疵（例如冠詞或介系詞不太自然），不影響理解；**3** 看得懂但明顯不自然；**2** 文法明顯錯誤；**1** 看不懂，或只是照抄詞序列。
+  意思與繁中沿用 9/28 原則：照抄詞序列、主詞換人、否定消失、沒主詞的陳述句寫成命令句 → 意思 0；冠詞、單複數、時態不改變意思 → 不扣；繁中「後來」被讀成過去 → 繁中 0
 - **伺服器的 dry-run**（只跑 dev 集 `docs/llm_dev_set.csv`、不碰評估集；輸出 `outputs/e5_dryrun/`）只用來確認流程，不算 E5 結果
 - **伺服器 dry-run 結果**（2026-12-21 20:19，`e5_run.py --machine server-dryrun --dry-run` → `outputs/e5_dryrun/`）：鎖定核對通過（評估集 `ca7ce059…`、sentence.py `48a28e2a…`）；
   dev 20 組全部通過 §7.1、重試 0、退回 0、英文與期望完全相同 19，評分表正常產生 → 流程可用。只跑 dev 集，評估集只做 sha256 核對、沒有送進模型
@@ -3232,6 +3235,100 @@ notes 50 詞都錄滿 3 次、沒有 redo。註：前幾筆座位描述有「背
     之後要讓伺服器 Ollama 只用 CPU，需另外關掉 Vulkan（例如 `OLLAMA_VULKAN=0`，未驗證）
 - 筆電要同步的檔案：伺服器 `outputs/e5_laptop_code/`（`scripts/e5_run.py`、`e5_score.py`、`src/aslcv/sentence.py`、`docs/llm_eval_set.csv`、`llm_dev_set.csv`、`tests/test_e5.py`，
   取自本分支），sha256 清單 `outputs/e5_laptop_code/outputs/e5_manifest.sha256`
+
+## 依比劃者分折的交叉驗證（signer CV）：事先登記（2026-12-21，使用者要求；登記時間以本節的 commit 時間為準，在建切分與任何訓練之前）
+
+**目的**：速度稽核的 5 折交叉驗證（`scripts/speed_cv.py`）依影片分折，同一位比劃者可能同時在訓練與測試，結果偏樂觀；這次**依比劃者分折**，估計模型對「沒見過的人」的表現。
+不改任何已登記的模型、v1、v2-2000；輸出 `/home/chuyi/cv_project/outputs/signer_cv/`、模型 `/home/chuyi/cv_project/models/signer_cv/`（都不進 git）。
+
+- **資料與切分**：與 speed_cv 相同的影片範圍（WLASL2000 中有 ≥ 2 支可用影片的詞，1,985 詞、11,873 支），
+  `sklearn GroupKFold(n_splits=5, shuffle=True, random_state=0)`，group = `signer_id`；同一位比劃者的影片只會在同一折
+- **模型**：與 speed_cv **完全相同**（a2d、10 個增強版本、GRU 256 + Transformer 128 各自 softmax 再平均、seed 0、不預訓練、固定 150 epoch、lr 1e-3、batch 32；
+  直接呼叫 `speed_cv.run_fold`，只換切分檔與輸出位置）。輸出層 2,000 類
+- **無法測的詞**：**所有影片都來自同一位比劃者的詞**，依比劃者分折時一定沒有「別人」的訓練影片 → 無法測，**列出數量、不計入**任何結果
+  - 另外照實列出（本次訂定，只描述）：有 ≥ 2 位比劃者、但某一折的訓練集剛好沒有這個詞的測試影片數（那些比劃者全在同一折）；這些影片**照樣計入**（這就是「沒見過的人」會遇到的情況），另附排除它們的數字
+- **主要結果**：在**同一批可測影片**上（上述「可測」的影片，兩種切分各有一次預測），比較依比劃者 vs 依影片（speed_cv 既有結果 `outputs/speed_audit/cv/base_fold*.npz`）的
+  top-1、top-5：差 = 依比劃者 − 依影片，**以詞為單位 bootstrap 95% CI**（重抽詞、帶上該詞所有可測影片，2,000 次，seed 0）。只描述差有多大，不另訂判定門檻
+- **次要**：依比劃者分折重算每詞 top-5 分級（≥ 80%、50–80%、< 50%）的詞數；778 個可驗證詞（`docs/v2_verifiable_words.csv`）的 top-1、top-5 與分級
+- **GPU 與時間**：`nohup setsid` 佇列；GPU 0 上連續 5 分鐘沒有使用者的程序才開始一折；跑到一半使用者程序出現就停掉那一折、之後重跑；不碰 GPU 1。
+  **2026-12-22 09:00** 還沒跑完的折標「未完成」並停止，已完成的照實報告（不完整時主要結果只用已完成的折、並寫明）；跑不完不影響報告（可寫成未來工作）
+- 已知限制：WLASL 每位比劃者的影片數差很多（前 5 人佔 4 成以上），各折大小不均；signer_id 是資料集標註，可能有同一人不同編號的情況，無法核對
+
+### signer CV：切分與執行紀錄（2026-12-21 20:24，在任何訓練之前；只描述切分，沒有結果）
+- 程式 `scripts/signer_cv.py`（`--folds`／`--fold k`／`--summary`）、佇列 `scripts/signer_queue.py`（commit 1175b73）；佇列從 `/home/chuyi/overnight_1215_worktrees/signer`（固定在 1175b73 的 worktree）以 `nohup setsid` 在 20:24:06 啟動
+- 切分（`outputs/signer_cv/folds_summary.txt`）：11,873 支、1,985 詞、78 位比劃者；每折影片 1,408／2,638／2,955／2,924／1,948 支，比劃者 16／16／16／15／15 位（各折大小不均，如登記時預期）
+- **無法測的詞：0 個**（1,985 詞每個都有 ≥ 2 位比劃者；最少 2 位，有 29 詞剛好 2 位，中位數 5 位）→ 全部 11,873 支都可測
+- 某一折訓練集沒有這個詞的測試影片：20 支（照樣計入，另附排除它們的數字）
+- 與登記的一處執行差異（照實記錄）：speed_cv 當時 GRU 在 GPU、Transformer 在 CPU 跑（平行模式，見 `outputs/speed_audit/cv/base_fold*.json`）；這次兩個模型都在 GPU 0 跑。
+  架構、超參數、seed 都相同，但 GPU 與 CPU 的浮點運算不完全一樣，訓練結果會有小差異；這個差異跟切分方式的效果混在一起，無法分開
+
+### signer CV：結果（2026-12-21 21:40；5/5 折完成，`outputs/signer_cv/summary.txt`、`per_word.csv`）
+- 執行：20:29:07 開始 fold 0，21:39:50 完成 fold 4；每折都一次跑完，**沒有被使用者程序打斷、沒有重跑、沒有失敗**；只用 GPU 0（每折約 3.3 GB），沒碰 GPU 1。
+  每折訓練時間 GRU 206～411 s、Transformer 361～589 s（`outputs/signer_cv/cv/base_fold*.json`）
+- **白話結論**：換成「測試的人完全沒出現在訓練集」之後，top-1 只掉約 2 個百分點，但 top-5 掉了約 9 個百分點；兩者的 95% CI 都不含 0。
+  之前依影片分折的數字確實偏樂觀，偏樂觀的部分主要在「前五名有沒有包到正解」
+- **主要結果**（同一批 11,873 支、1,985 詞；差 = 依比劃者 − 依影片；以詞 bootstrap 2,000 次、seed 0）
+
+| | 依影片分折（speed_cv） | 依比劃者分折 | 差（95% CI） |
+|---|---|---|---|
+| top-1 | 38.5% | 36.8% | −1.7 點（−2.7～−0.8） |
+| top-5 | 74.4% | 65.6% | −8.8 點（−9.8～−8.0） |
+| top-1，排除 20 支「該折訓練集沒有這個詞」 | 38.6% | 36.9% | −1.7 點（−2.6～−0.7） |
+| top-5，同上 | 74.5% | 65.7% | −8.8 點（−9.6～−7.9） |
+
+- **次要：每詞 top-5 分級**（1,985 詞）：依比劃者 ≥80% 767、50–80% 720、<50% 498；依影片 ≥80% 1,040、50–80% 665、<50% 280
+- **次要：778 個可驗證詞**（全部可測，5,424 支）：依比劃者 top-1 43.4%、top-5 72.1%（依影片 45.3%、80.9%）；分級 ≥80% 373、50–80% 285、<50% 120
+- 事後描述（不是登記的分析，只幫助解讀）：
+  - 上面登記過「GPU／CPU 差異與切分效果混在一起」。GRU 在兩次都是 GPU 訓練，單看 GRU：top-1 30.4% → 28.8%、top-5 62.4% → 54.5%，
+    下降幅度與整體（ensemble）差不多，所以 top-5 的下降**看起來主要不是**裝置差異造成的（Transformer 單獨：39.0% → 37.3%、73.8% → 65.1%）
+  - 各折差異大：依比劃者分折的 top-5 從 60.3%（fold 3）到 71.8%（fold 4），反映「換到哪幾位比劃者」影響很大；5 折、78 人的樣本無法判斷是哪些人的特徵造成
+- 限制：78 位比劃者中少數人影片特別多，各折大小不均（1,408～2,955 支）；signer_id 是資料集標註，無法核對是否有同一人不同編號；
+  CI 只反映「詞」的抽樣變異，沒有反映「比劃者」的抽樣變異（比劃者只有 78 位，真正的不確定性可能比這個 CI 更大）
+
+## loss 曲線：事先登記（2026-12-21，使用者要求補畫報告用的 loss 曲線；登記時間以本節的 commit 時間為準，在寫程式、跑任何訓練之前）
+
+**性質：只描述，不用來改任何設定。模型不存檔；凍結的辨識系統（部署模型、前處理、參考影片、決策規則）與 `src/aslcv/` 完全不動。**
+只用 WLASL demo30，不碰 webcam（session B 是最終測試）與 MS-ASL。
+
+### 設定（使用者 2026-12-21 選定）
+
+- 原始規格寫「一般版預訓練、150 epoch」；核對後發現部署（`scripts/train_final.py`）是 100 epoch，150 是「不預訓練」用的設定，
+  且一般版預訓練含留出折的比劃者（不同的詞）。使用者選：**100 epoch + 比劃者獨立預訓練**，與已登記的每折結果同條件
+- 與 `scripts/ablation3d.py` 的 outer 完全相同：a2d、demo30、signer 5 折（`signer_folds(seed=0)`）、10 個增強版本、
+  從 `models/pretrain/strict_a2d_{h256,tf128}e60/demo30_fold<k>.pt` 微調（encoder 學習率 ×0.3、100 epoch；Transformer 學習率 5e-4）、
+  GRU 256 與 Transformer 128、**只跑 seed 0**、5 折都跑
+- 新程式 `scripts/loss_curve.py`：不改 `models.py`，在腳本裡繼承 `TorchModel`、複製 `fit` 迴圈，訓練步驟（亂數消耗順序）不變，
+  只在每個 epoch 結束時多記：
+  - train loss：該 epoch 所有 batch 的平均（含 label smoothing 0.1、增強版本隨機抽、dropout 開著，即訓練實際最小化的量）
+  - 留出折 loss：eval 模式、原版影片（不增強），同樣用 label smoothing 0.1（與 train loss 同定義）；另存不含 smoothing 的交叉熵
+  - 留出折 top-1
+  - 留出折評估在 `torch.no_grad()`、eval 模式，不消耗訓練用的亂數
+- 輸出 `outputs/loss_curve/epochs.csv`（模型、折、epoch、各指標）；圖 `outputs/figures/loss_curve.png`
+  （x = epoch，GRU、Transformer 兩個面板；train loss 實線、留出折 loss 虛線；5 折各一條淡線、平均一條粗線）
+- 伺服器 GPU 0（先看 `nvidia-smi`）、`nice`
+
+### 檢查（不通過就停下回報，不畫圖）
+
+- 最後一個 epoch 的留出折 top-1 對照 `outputs/ablation3d/demo30_a2d.csv`（hidden 256）、`demo30_a2d_tf.csv`（hidden 128）的 seed 0、outer：
+  - GRU 256：66.7、77.9、75.0、85.3、80.6（平均 77.1）
+  - Transformer 128：71.0、72.1、75.0、85.3、86.6（平均 78.0）
+- 通過條件：每折差 ≤ 1.5 點，且 5 折平均差 ≤ 1.0 點（訓練步驟相同，預期完全一致；GPU 非確定性可能造成小差異）
+
+### 不做的事
+
+- 不依 loss 曲線改 epoch 數、學習率或任何設定；不做 early stopping 分析的結論，只描述曲線形狀
+
+### loss 曲線結果（2026-12-21 22:29～22:31 CST，`scripts/loss_curve.py` → `outputs/loss_curve/epochs.csv`、`outputs/figures/loss_curve.png`）
+
+- 檢查通過：最後一個 epoch 的留出折 top-1 與登記的 seed 0 每折結果**完全相同**（GRU 256：66.7／77.9／75.0／85.3／80.6；
+  Transformer 128：71.0／72.1／75.0／85.3／86.6；每折差 0.00）→ 複製的訓練迴圈與 ablation3d 一致
+- 只描述（5 折平均，loss 含 label smoothing 0.1）：
+  - GRU 256：第 100 epoch train loss 0.69、留出折 loss 1.37（不含 smoothing 的交叉熵 1.00）；留出折 loss 約第 30 epoch 後大致持平（第 30 epoch 1.38、最低 1.36 在第 70 epoch）
+  - Transformer 128：第 100 epoch train loss 0.71、留出折 loss 1.43（交叉熵 1.01）；約第 40 epoch 後持平（第 30 epoch 1.49、最低 1.43 在第 49 epoch）
+  - 兩者在持平之後留出折 loss 都沒有明顯回升；train 與留出折之間的差距（約 0.7）是換人造成的落差，不是後段過擬合
+- 依登記不據此改 epoch 數或任何設定；以上「最低在第幾 epoch」只有 seed 0、每折 67～69 支測試影片，波動大，不代表該停在那裡
+- 另外：同時補了報告圖 `scripts/plot_compare.py`（分類器每折比較，平均 62.7／70.0／75.8／76.9／80.5 檢查通過）、
+  `scripts/plot_learning_curve.py`（學習曲線，100% 的值與 summary.txt 相同），圖在 `outputs/figures/`
 
 ## v2-MSASL 在 webcam session A 上與 v1 比較：事先登記（2026-12-23，使用者要求；登記時間以本節的 commit 時間為準，在用 v2-MSASL 預測任何 webcam 片段之前）
 
