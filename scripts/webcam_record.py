@@ -7,6 +7,7 @@
       # v2 驗證（通常由 scripts/v2_verify_run.py 呼叫）：參考影片用 data/reference_v2、同一個詞連續錄 --reps 次、不打亂、不寫 order.csv；
       # --practice-first：第 1 次之前先練習（不錄，Enter 結束）；--edge-check：預覽畫出邊界、手碰到邊緣就提示、每段存檔後顯示手貼邊的幀比例；
       # --show-pred：每段存檔後顯示 v2 前 5 名（用預覽的關鍵點，只供練習 session 確認工具；最終 session 不用）
+--model-set msasl：錄製流程與 v1 完全相同（錄製本來就不用模型），只有 --self-check 改查 v2-MSASL 的模型。
 不加 --model-set（= v1）時，行為與 v2 功能加入前完全相同。
 session 名稱：A = 驗證（選模型、換詞、必要時微調）；B 與其他組員 = 最終測試（見 STATUS.md）。
 
@@ -43,7 +44,8 @@ WIN = "webcam_record"
 
 def self_check(camera, width, height, window=True, model_set="v1", words=None):
     """安裝後的自我檢查：套件、模型檔、參考影片、攝影機、MediaPipe、視窗、部署模型推論。全部通過回傳 True。
-    model_set="v2"：改查 v2 模型（sha256）、data/reference_v2 的參考影片（words 指定的詞）與 v2 推論。"""
+    model_set="v2"：改查 v2 模型（sha256）、data/reference_v2 的參考影片（words 指定的詞）與 v2 推論。
+    model_set="msasl"：與 v1 相同，另外查 v2-MSASL 的 sha256，推論改用 v2-MSASL。"""
     ok = True
 
     def item(name, fn):
@@ -73,6 +75,9 @@ def self_check(camera, width, height, window=True, model_set="v1", words=None):
         item("參考影片", lambda: (lambda n: f"{n} / {len(DEMO30)} 個詞" if n == len(DEMO30) else (_ for _ in ()).throw(
             FileNotFoundError(f"只有 {n} / {len(DEMO30)} 個，缺的詞不會播放")))(
             sum((ROOT / f"data/reference/{g}.mp4").exists() for g in DEMO30)))
+    if model_set == "msasl":
+        from aslcv.msasl import MSASL_MODELS, check_msasl
+        item("v2-MSASL 模型（sha256）", lambda: check_msasl() or f"{len(MSASL_MODELS)} 個都相符")
     state = {}
 
     def cam_test():
@@ -101,6 +106,12 @@ def self_check(camera, width, height, window=True, model_set="v1", words=None):
         names, _ = predict_kp(load_v2(), dict(np.load(ROOT / f"data/reference_v2/{w}.npz")))
         return f"參考影片 {w.upper()} → 前 5 名 {', '.join(x.upper() for x in names[:5])}"
 
+    def model_test_msasl():
+        from aslcv.msasl import fake_kp, load_msasl
+        from demo import predict
+        names, _ = predict(load_msasl(), fake_kp())
+        return f"假輸入跑得動（前三名 {', '.join(x.upper() for x in names[:3])}，沒有意義；核對用 msasl_selfcheck.py）"
+
     def model_test():
         from webcam_eval import load_model  # 與 webcam_eval.py 同一份讀檔程式
         from aslcv.preprocess import preprocess
@@ -112,7 +123,7 @@ def self_check(camera, width, height, window=True, model_set="v1", words=None):
         with torch.no_grad():
             pred = glosses[int(net(torch.tensor((x - mu) / sd, dtype=torch.float32)[None]).argmax())]
         return f"參考影片 WANT → 預測 {pred.upper()}"
-    item("部署模型推論", model_test_v2 if model_set == "v2" else model_test)
+    item("部署模型推論", {"v2": model_test_v2, "msasl": model_test_msasl}.get(model_set, model_test))
     if window:  # 最後才開視窗：沒有螢幕的環境（伺服器）Qt 會直接中止程式
         item("預覽視窗", window_test)
     if "cam" in state:
@@ -168,7 +179,8 @@ def main():
     ap.add_argument("--no-reference", action="store_true", help="不播放參考影片")
     ap.add_argument("--self-check", action="store_true", help="只做安裝後的自我檢查，不錄製")
     ap.add_argument("--no-window", action="store_true", help="自我檢查時跳過視窗（只在沒有螢幕的伺服器測試用）")
-    ap.add_argument("--model-set", default="v1", choices=["v1", "v2"], help="v2 = v2 webcam 驗證（見檔頭）；預設 v1 行為不變")
+    ap.add_argument("--model-set", default="v1", choices=["v1", "v2", "msasl"],
+                    help="v2 = v2 webcam 驗證（見檔頭）；msasl = 只影響 --self-check；預設 v1 行為不變")
     ap.add_argument("--practice-first", action="store_true", help="v2：每個詞第 1 次之前先練習（不錄）")
     ap.add_argument("--edge-check", action="store_true", help="v2：取景檢查（手碰到畫面邊緣就提示）")
     ap.add_argument("--show-pred", action="store_true", help="v2：每段存檔後顯示前 5 名（只用在練習 session）")

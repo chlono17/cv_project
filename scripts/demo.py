@@ -13,6 +13,7 @@
   python scripts/demo.py --gestures --auto-segment --speak --camera 1   # 上台：免鍵盤 + 念出句子（macOS say，先英文再繁中）
   python scripts/demo.py --model-set v2 --camera 1   # v2-2000：2000 詞、6 個模型機率平均（sha256 檢查），顯示前三名、按 1～3 確認
   python scripts/demo.py --model-set v2 --v2-vocab verifiable   # v2：只在 778 個可驗證詞裡選（其他詞機率設 0）
+  python scripts/demo.py --model-set msasl --camera 1   # v2-MSASL：同樣 30 詞，GRU + Transformer 機率平均（sha256 檢查）；其他操作與 v1 相同
 不加 --model-set（= v1）時，行為與 v2 功能加入前完全相同。
   python scripts/demo.py --gestures --auto-segment --lattice --camera 1   # LLM 從前三名造句：連續比完一句，再用 1/2/3 根手指選句子
   python scripts/demo.py --gestures --auto-segment --lattice --llm-url http://localhost:11435 --lattice-fallback qwen3.5:4b
@@ -262,6 +263,15 @@ def load_v2_set(which="all"):
     from aslcv.v2 import SEED0, load_v2
     try:
         return load_v2(SEED0 if which == "seed0" else None)
+    except ValueError as e:
+        sys.exit(str(e))
+
+
+def load_msasl_set():
+    """v2-MSASL：30 詞的 GRU + Transformer（seed 0）；檔案不在或 sha256 與登記不同就停止。"""
+    from aslcv.msasl import load_msasl
+    try:
+        return load_msasl()
     except ValueError as e:
         sys.exit(str(e))
 
@@ -565,7 +575,8 @@ def main():
     ap.add_argument("--speak", action="store_true", help="LLM 造好句子後用 macOS 的 say 念出來（先英文、再繁中；預設關）")
     ap.add_argument("--en-voice", default="Samantha", help="--speak 的英文聲音（say -v '?' 可列出）")
     ap.add_argument("--zh-voice", default="Meijia", help="--speak 的繁中聲音（台灣中文：Meijia）")
-    ap.add_argument("--model-set", default="v1", choices=["v1", "v2"], help="v2 = v2-2000（2000 詞模型）、前三名；預設 v1 行為不變")
+    ap.add_argument("--model-set", default="v1", choices=["v1", "v2", "msasl"],
+                    help="v2 = v2-2000（2000 詞模型）、前三名；msasl = v2-MSASL（30 詞）；預設 v1 行為不變")
     ap.add_argument("--v2-models", default="all", choices=["all", "seed0"], help="v2：6 個模型（all）或 seed 0 的 2 個")
     ap.add_argument("--v2-vocab", default="all", choices=["all", "verifiable"], help="v2：2000 詞裡選（all）或只在 778 個可驗證詞裡選")
     ap.add_argument("--lattice", action="store_true",
@@ -581,12 +592,18 @@ def main():
         model = load_v2_set(a.v2_models)
         mask = v2_mask(model) if a.v2_vocab == "verifiable" else None
         classify = lambda m, kp: predict_kp(m, kp, mask)  # noqa: E731
+    elif a.model_set == "msasl":
+        if a.model:
+            ap.error("--model 只用在 v1")
+        model, classify = load_msasl_set(), predict
     else:
         model, classify = load_models(a.model), predict
     speaker = Speaker(True, a.en_voice, a.zh_voice) if a.speak else None
     clf = " + ".join(model) + (" avg" if len(model) > 1 else " only")
     if v2:
         clf = f"v2 {len(model)} models avg" + (", 778 words" if a.v2_vocab == "verifiable" else ", 2000 words")
+    elif a.model_set == "msasl":
+        clf = "v2-MSASL " + clf
     st = DemoState(strict=a.confirm == "strict")  # v1、v2 都顯示前三名、選 1/2/3（使用者 2026-12-20 決定）
     backend = llm_from_args(a) if a.lattice else None
     backends = [backend] + ([Backend("ollama", None, a.lattice_fallback)] if a.lattice and a.lattice_fallback else [])
