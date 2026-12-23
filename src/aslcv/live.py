@@ -93,6 +93,33 @@ def draw_preview(frame, hands, lines=(), rec=False):
     return view
 
 
+POSE_ARM_EDGES = [(11, 12), (11, 13), (13, 15), (12, 14), (14, 16)]  # 肩膀、手肘、手腕；不畫臉
+
+
+def draw_skeleton_view(frame, hands, pose, bg=(40, 40, 40)):
+    """--skeleton-only：不顯示攝影機畫面（沒有臉），只在純色背景上畫鏡像後的上半身骨架與雙手 21 點。
+    只改顯示；送進 MediaPipe 和模型的仍是原始畫面。"""
+    h, w = frame.shape[:2]
+    view = np.empty((h, w, 3), np.uint8)
+    view[:] = bg
+    if pose is not None and not np.isnan(pose[11, 0]):
+        pts = {i: (int((1 - pose[i, 0]) * w), int(pose[i, 1] * h)) for i in range(11, 17) if not np.isnan(pose[i, 0])}
+        for a, b in POSE_ARM_EDGES:
+            if a in pts and b in pts:
+                cv2.line(view, pts[a], pts[b], (200, 200, 200), 3)
+        for q in pts.values():
+            cv2.circle(view, q, 5, (200, 200, 200), -1)
+    for s, col in COLORS.items():
+        if np.isnan(hands[s, 0, 0]):
+            continue
+        pts = [(int((1 - x) * w), int(y * h)) for x, y, _ in hands[s]]
+        for a, b in HAND_EDGES:
+            cv2.line(view, pts[a], pts[b], col, 2)
+        for q in pts:
+            cv2.circle(view, q, 3, (255, 255, 255), -1)
+    return view
+
+
 def play_reference(path, window, title, max_w=960):
     """在 window 播放參考影片一次（鏡像，方便照著比）；播放中按任意鍵可跳過。"""
     cap = cv2.VideoCapture(str(path))
