@@ -2472,7 +2472,7 @@ Hand Keypoints 資料集在 `/home/chuyi/datasets/hand-keypoints/`（都不進 g
 - **目的**：示範「手機收新詞 → 審核 → 重訓 → demo 認得 → LLM 造句」整條流程可以走通；**不是**辨識率的證據，不進報告的任何數字
 - **資料**：WLASL DEMO30（與 `train_final.py` 相同，排除參考影片）＋ `data/crowd_extra/` 裡**已核准**的 67 片段（目前都是使用者自己錄的）；30 詞的手機片段若有核准也一併加入（`crowd_train.py` 原本行為）
 - **訓練**：`crowd_train.py --extra-words 67 --tag easter67`，GRU、Transformer 各一個，設定與 `train_final.py` 相同（a2d、一般版預訓練、10 個增強、seed 0、100 epoch），新詞是第 31 類；存到 `models/crowd/easter67/`
-- **不動的東西**：`models/final/`（v1）、參考影片、決策規則、session B、MS-ASL；`sentence.py` 與 §7.2 評估集不改（67 在 `demo.py` 送 LLM 前換成字母代號 xqz（sixseven 會被 LLM 拆成 six seven，06:41 改）、造完句換回，因為檢查程式只認英文字母）
+- **不動的東西**：`models/final/`（v1）、參考影片、決策規則、session B、MS-ASL；`sentence.py` 與 §7.2 評估集不改（67 在 `demo.py` 送 LLM 前換成字母代號 meme（sixseven 會被拆成 six seven；xqz 沒意思，連續比時 Groq 換成第二名；07:20 實測 meme 兩種模式都保留）、造完句換回，因為檢查程式只認英文字母）
 - **怎麼用**：demo 預設仍是 v1；只有彩蛋那段用 `demo.py --model models/crowd/easter67/gru_demo30_a2d_crowd.pt models/crowd/easter67/transformer_demo30_a2d_crowd.pt`，影片要標示「彩蛋模型」
 - **不做的判斷**：67 只有 1 位比劃者、段數少，不評估 67 的準確率，也不宣稱彩蛋模型在 30 詞上比 v1 好或差
 - 06:50 補：`--lattice`（連續比）也套用同一個代號：排進 lattice 時 67 → xqz，候選、選定的句子、退回逐詞確認的佇列在畫面上換回 67；`lattice.py` 與 `sentence.py` 都不改

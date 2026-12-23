@@ -281,10 +281,12 @@ def top3(st):
     return " | ".join(f"{c} {p:.2f}" for c, p in zip(st.pending["names"], st.pending["probs"]))
 
 
-# 彩蛋詞 67：sentence.py 的檢查只認英文字母（sha256 鎖定、不改），所以送 LLM 前換成字母代號，造好句再換回 67。
-# 代號用 xqz：sixseven 會被 LLM 拆成 six seven（檢查判缺詞）；xqz 英文、繁中都原樣保留（2026-12-24 06:41 筆電 qwen3.5:4b 實測）。
-# 30 詞都是英文字母，不受影響。
-WORD_ALIAS = {"67": "xqz"}
+# 彩蛋詞 67：sentence.py 的檢查只認英文字母（sha256 鎖定、不改），所以送 LLM 前換成英文代號，造好句再換回 67。
+# 代號演變（2026-12-24 實測，筆電 qwen3.5:4b 與 Groq qwen3.8-27b）：sixseven 會被拆成 six seven（檢查判缺詞）；
+# xqz 沒有意思，連續比時 Groq 依「說不通就換第二名」把它換掉；meme 有意思，兩種模式都保留（I like the meme. / I like memes.）。
+WORD_ALIAS = {"67": "meme"}
+# 換回時連冠詞、複數、中文譯名一起換：the meme / memes → 67，這個迷因 / 迷因 → 67
+BACK_PATTERNS = {"meme": [r"\b(?:the |a |an |this |that )?memes?\b", r"(?:這個|那個|一個|這|那)?(?:迷因|梗圖)"]}
 
 
 def alias_words(words):
@@ -296,7 +298,8 @@ def unalias(text, back):
     if not text:
         return text
     for a, w in back.items():
-        text = re.sub(a, w, text, flags=re.IGNORECASE)
+        for pat in BACK_PATTERNS.get(a, [re.escape(a)]):
+            text = re.sub(pat, w, text, flags=re.IGNORECASE)
     return text
 
 
