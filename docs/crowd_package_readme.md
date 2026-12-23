@@ -2,8 +2,8 @@
 
 > **這份在 repo 裡的角色（2026-12-23）**：這是 `asl_crowd_demo.zip`（給組員的最小可執行包）裡的 `README.md` 原文，放在 repo 方便改版同步。
 > 打包內容：`scripts/crowd_server.py`、`scripts/crowd_review.py`、`web/crowd/`、`models/mediapipe/*.task`、
-> `src/aslcv/{crowd,data,augment,preprocess}.py`（＋空的 `__init__.py`）、`tests/test_crowd.py`，加上兩個啟動檔：
-> 包裡的 `start_windows.bat` 對應 repo 的 `scripts/start_crowd_demo.bat`（包裡的版本直接在包的根目錄執行）；`start_mac.command` 只在包裡。
+> `src/aslcv/{crowd,data,augment,preprocess}.py`（＋空的 `__init__.py`）、`tests/test_crowd.py`，加上三個 bat／command 檔：
+> 包裡的 `start_windows.bat` 對應 repo 的 `scripts/start_crowd_demo.bat`（包裡的版本直接在包的根目錄執行）；`review_windows.bat` 對應 `scripts/review_crowd_windows.bat`；`start_mac.command` 只在包裡。
 > 不含 `data/`、`outputs/`、`models/final`、`models/pretrain`、`crowd_train.py`。改這份文件時，重新打包的 zip 也要一起換掉。
 
 電腦視覺期末專題「基於關鍵點的 ASL 孤立詞辨識」的**補充資料蒐集網頁**。
@@ -19,7 +19,7 @@
 
 1. **只給專題成員與受邀同學用**。帶通行碼的連結不要貼到公開群組或網路上
 2. 代號**不要用真名**；錄的人必須在網頁上自己勾選同意
-3. 收到的資料（`data/crowd/`）**不進 git、不傳到雲端硬碟、群組或任何外部服務**；收完交給負責同步到 cguhpc2 的組員（用 rsync，不要加 `--delete`）
+3. 收到的資料（`data/crowd/`）和審核 GIF（`outputs/`）**不進 git、不傳到雲端硬碟、LINE 群組、AI 對話或任何外部服務**；收完交給負責同步到 cguhpc2 的組員（用 rsync／scp，不要加 `--delete`；不會連線就用隨身碟或當面複製）
 4. 收到的資料**不能**拿來修改凍結的辨識系統，也不用於任何已登記的評估；訓練出的模型只是候選模型，不取代 `models/final/`
 5. 有人告知代號要求刪除，就把他的資料刪掉（見最後一段）
 6. 骨架動畫（審核用的 GIF）**不要放進報告或簡報**
@@ -33,6 +33,7 @@
 |---|---|
 | `start_windows.bat` | Windows：雙擊啟動伺服器（通行碼 `demo`，只給本機） |
 | `start_mac.command` | macOS：雙擊啟動伺服器（Linux 用 `bash start_mac.command`） |
+| `review_windows.bat` | Windows：雙擊審核（列出待審 → 輸入 id → 打開骨架 GIF → 核准或退回） |
 | `scripts/crowd_server.py` | 伺服器：提供網頁、接收上傳、存成待審（只用 Python 內建套件） |
 | `scripts/crowd_review.py` | 審核工具：list／render／approve／reject |
 | `web/crowd/` | 錄製網頁（`index.html`、`app.js`） |
@@ -46,7 +47,7 @@
 
 ## 快速開始（自己電腦上試，約 5 分鐘）
 
-需要：Python 3.10 以上（Anaconda 也可以），以及能連 `cdn.jsdelivr.net` 的網路（網頁要下載 MediaPipe 程式）。
+需要：Python 3.10 以上（建議 Anaconda，已內建 numpy、pandas、matplotlib），以及能連 `cdn.jsdelivr.net` 的網路（網頁要下載 MediaPipe 程式）。
 
 1. 解壓縮，記住資料夾位置
 2. 啟動伺服器：
@@ -54,7 +55,7 @@
    - **macOS**：雙擊 `start_mac.command`（第一次若被擋：右鍵 → 打開；或在終端機執行 `bash start_mac.command`）
    - **手動**：在資料夾裡執行
      ```
-     python -m pip install numpy pandas scikit-learn
+     python -m pip install numpy pandas scikit-learn matplotlib pillow
      python scripts/crowd_server.py --token demo
      ```
 3. 看到「錄製網頁：http://127.0.0.1:8765/?t=demo」就成功了，**這個視窗不要關**
@@ -109,7 +110,9 @@ python scripts/crowd_server.py --host 0.0.0.0
 
 ## 審核（負責審核的組員）
 
-在資料夾裡另開一個終端機：
+**Windows 最簡單**：伺服器可以先關掉，雙擊 `review_windows.bat`，照畫面提示輸入 id、看 GIF、輸入 `a`（核准）或 `r`（退回）。
+
+手動指令（在資料夾裡另開一個終端機）：
 
 ```
 python scripts/crowd_review.py list                                   # 列出待審
@@ -119,10 +122,12 @@ python scripts/crowd_review.py reject  <id> --reviewer 你的名字 --reason "�
 python scripts/crowd_review.py list --state approved                  # 看已核准的
 ```
 
-- `render` 需要 `python -m pip install matplotlib pillow`。這個包**沒有參考影片**，所以 GIF 只會畫錄製者的骨架；
+- `render` 需要 matplotlib 與 pillow（啟動檔會自動檢查安裝）。出現 `No module named 'matplotlib'` 代表用到的不是 Anaconda 那支 Python：
+  Windows PowerShell 改用 `& "$HOME\anaconda3\python.exe" scripts\crowd_review.py ...`，或先 `python -m pip install matplotlib pillow`。這個包**沒有參考影片**，所以 GIF 只會畫錄製者的骨架；
   要和參考影片並排比對，請在有 `data/reference/` 的環境（cguhpc2）執行
 - 核准：比的是選定的詞、和參考影片同一種比法、起訖都在片段內
 - 退回（要寫原因）：比成別的詞或明顯不同比法、只比一半、手大多出框或被擋、一段比了多個詞
+- 看 GIF 時順便檢查：比動作的手在錄影時的同一側（前鏡頭可能左右相反）、手指線條連續、肩膀那條灰線一直都在（特徵用肩膀對齊）
 - 我們都不是手語使用者，審核只能判斷「和參考影片像不像」，不能判斷是否為正確的 ASL
 - 審核紀錄存在 `data/crowd/review_log.csv`；核准／退回的檔案會從 `pending/` 移到 `approved/`／`rejected/`
 
@@ -159,6 +164,9 @@ python scripts/crowd_review.py list --state approved                  # 看已�
 
 ## 已知限制（照實）
 
-- **還沒在真實手機上測過**：手機上的處理速度、前鏡頭是否左右相反都還不知道
+- **2026-12-23 第一次真實測試**：用手機前鏡頭錄的 PIZZA（2.8 秒，裁成直式、轉 H.264）在 Windows 桌機的 Chrome 上傳：84 幀、100% 看到手，成功存進 `pending/`；
+  在 Windows 上 `list`、`render` 都跑通（`render` 一開始因為缺 matplotlib 失敗，已補進啟動檔）。審核者目視覺得可以，但只有 1 段，還不能說流程穩定
+- **還沒在手機瀏覽器裡直接錄過**：手機上的處理速度未知；前鏡頭是否左右相反只靠 1 段目視，還沒有逐幀確認
+- 審核 GIF 在這個包裡沒有參考影片可並排；Windows 上 `approve`／`reject` 只在單元測試與雲端測試跑過
 - 手機版與伺服器版抽出的關鍵點只比對過 2 支影片，樣本很小
 - 收集的人少時，資料量不足以擴充新詞；目前只收 DEMO30 的 30 個詞
